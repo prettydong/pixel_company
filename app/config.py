@@ -22,6 +22,7 @@ class Settings:
     artifacts_dir: Path
     runs_dir: Path
     web_dir: Path
+    assets_dir: Path
     runtime_dir: Path
     host: str
     port: int
@@ -34,6 +35,7 @@ def get_settings() -> Settings:
     artifacts_dir = BASE_DIR / "artifacts"
     runs_dir = artifacts_dir / "runs"
     web_dir = BASE_DIR / "app" / "web"
+    assets_dir = BASE_DIR / "app" / "assets"
     runtime_dir = BASE_DIR / ".runtime"
 
     return Settings(
@@ -41,6 +43,7 @@ def get_settings() -> Settings:
         artifacts_dir=artifacts_dir,
         runs_dir=runs_dir,
         web_dir=web_dir,
+        assets_dir=assets_dir,
         runtime_dir=runtime_dir,
         host=os.getenv("APP_HOST", "127.0.0.1"),
         port=int(os.getenv("APP_PORT", "8000")),

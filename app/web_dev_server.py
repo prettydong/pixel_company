@@ -20,8 +20,8 @@ NO_CACHE_HEADERS = {
 
 
 class WebAssetWatcher:
-    def __init__(self, web_dir: Path) -> None:
-        self.web_dir = web_dir
+    def __init__(self, *paths: Path) -> None:
+        self.paths = tuple(path for path in paths if path.exists())
         self._version = 0
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -38,12 +38,35 @@ class WebAssetWatcher:
             self._version += 1
 
     def _watch_loop(self) -> None:
-        for _changes in watch(self.web_dir, stop_event=self._stop_event):
+        if not self.paths:
+            return
+
+        for _changes in watch(*self.paths, stop_event=self._stop_event):
             self._bump()
 
 
 def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def resolve_static_asset_path(web_dir: Path, assets_dir: Path, path: str) -> Path | None:
+    if path.startswith("assets/"):
+        root_dir = assets_dir
+        relative_path = path.removeprefix("assets/")
+    else:
+        root_dir = web_dir
+        relative_path = path
+
+    asset_path = (root_dir / relative_path).resolve()
+    try:
+        asset_path.relative_to(root_dir.resolve())
+    except ValueError:
+        return None
+
+    if not asset_path.exists() or not asset_path.is_file():
+        return None
+
+    return asset_path
 
 
 def _inject_dev_runtime(html: str, api_base: str) -> str:
@@ -60,7 +83,7 @@ def _inject_dev_runtime(html: str, api_base: str) -> str:
 def create_app(settings: Settings | None = None) -> Starlette:
     settings = settings or get_settings()
     api_base = os.getenv("WEB_DEV_API_BASE", f"http://127.0.0.1:{settings.port}")
-    watcher = WebAssetWatcher(settings.web_dir)
+    watcher = WebAssetWatcher(settings.web_dir, settings.assets_dir)
 
     async def index(_: Request) -> HTMLResponse:
         html = _inject_dev_runtime(_read_text(settings.web_dir / "index.html"), api_base)
@@ -96,13 +119,8 @@ void checkVersion();
         return PlainTextResponse(script.strip(), media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
     async def static_asset(request: Request) -> Response:
-        asset_path = (settings.web_dir / request.path_params["path"]).resolve()
-        try:
-            asset_path.relative_to(settings.web_dir.resolve())
-        except ValueError:
-            return PlainTextResponse("Not Found", status_code=404)
-
-        if not asset_path.exists() or not asset_path.is_file():
+        asset_path = resolve_static_asset_path(settings.web_dir, settings.assets_dir, request.path_params["path"])
+        if asset_path is None:
             return PlainTextResponse("Not Found", status_code=404)
         return FileResponse(asset_path, headers=NO_CACHE_HEADERS)
 

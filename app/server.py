@@ -66,6 +66,11 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/runs", endpoint=create_run, methods=["POST"]),
         Route("/api/runs/{job_id:str}", endpoint=get_run, methods=["GET"]),
         Mount(
+            "/static/assets",
+            app=StaticFiles(directory=str(Path(settings.assets_dir))),
+            name="static-assets",
+        ),
+        Mount(
             "/static",
             app=StaticFiles(directory=str(Path(settings.web_dir))),
             name="static",

@@ -22,7 +22,8 @@
 - 前端通过 `2s` 轮询 API 感知 agent 执行进度
 - 可切换 `mock runner`，先把控制台跑通，再接真实 `CrewAI`
 - 支持开发模式拆分成 `API 服务` 和 `Web 开发服务`
-- `Web 开发服务` 会监控 `app/web/` 变更并自动刷新页面
+- `Web 开发服务` 会监控 `app/web/` 和 `app/assets/` 变更并自动刷新页面
+- 静态资源物理目录统一放在 `app/assets/`，浏览器访问路径仍保持 `/static/assets/*`
 
 ## 开发手册
 
@@ -82,7 +83,7 @@ http://127.0.0.1:3000
 
 - 后端只提供 `/api/*`
 - 前端从独立 Web 服务读取静态资源
-- 修改 `app/web/*.html`、`app/web/*.css`、`app/web/js/*.js` 后，页面会自动刷新
+- 修改 `app/web/*.html`、`app/web/*.css`、`app/web/js/*.js` 或 `app/assets/**` 后，页面会自动刷新
 
 ### 4. 一条命令同时启动两边
 
