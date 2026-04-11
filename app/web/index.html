@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>纸片人幻想无限公司</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="story-mode">
+    <div class="sky-layer"></div>
+    <div class="grid-layer"></div>
+
+    <main class="arcade-shell">
+      <header class="studio-header panel">
+        <div class="studio-heading">
+          <p class="studio-kicker">our studio</p>
+          <h1>纸片人幻想无限公司</h1>
+        </div>
+        <div class="studio-status-strip">
+          <div class="studio-chip">
+            <span>员工</span>
+            <strong id="runnerMode">LOADING</strong>
+          </div>
+          <div class="studio-chip">
+            <span>盈利</span>
+            <strong id="pollInterval">-</strong>
+          </div>
+          <div class="studio-chip">
+            <span>预定</span>
+            <strong id="totalRuns">0</strong>
+          </div>
+          <div class="studio-chip">
+            <span>公告</span>
+            <strong id="signalStatus">SYNC</strong>
+          </div>
+        </div>
+      </header>
+
+      <section class="console-layout">
+        <aside class="sidebar studio-sidebar">
+          <section class="panel office-nav-panel">
+            <div class="section-head">
+              <h2>办公室</h2>
+              <p>视察哪里呢 老大</p>
+            </div>
+            <div id="officeNavList" class="office-nav-list" data-pixel-scroll></div>
+          </section>
+        </aside>
+
+        <section class="stage">
+          <div id="errorBanner" class="error-banner hidden"></div>
+
+          <section id="viewBoard" class="view"></section>
+          <section id="viewControl" class="view"></section>
+          <section id="viewArtifacts" class="view"></section>
+        </section>
+      </section>
+
+      <footer class="studio-footer panel">
+        <span class="footer-item">
+          <span class="footer-label">当前房间</span>
+          <strong id="footerOffice" class="footer-value">-</strong>
+        </span>
+        <span class="footer-item">
+          <span class="footer-label">当前任务</span>
+          <strong id="footerMission" class="footer-value">-</strong>
+        </span>
+        <span class="footer-item">
+          <span class="footer-label">当前负责人</span>
+          <strong id="footerAgent" class="footer-value">-</strong>
+        </span>
+        <span class="footer-item">
+          <span class="footer-label">最后同步</span>
+          <strong id="footerRefresh" class="footer-value">-</strong>
+        </span>
+      </footer>
+    </main>
+
+    <script type="module" src="/static/js/main.js"></script>
+  </body>
+</html>
