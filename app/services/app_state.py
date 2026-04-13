@@ -29,6 +29,8 @@ DEFAULT_APP_STATE = {
     "selectedRecruitCandidateId": None,
     "appointedChiefId": None,
     "appointedOfficeCharacterIds": {},
+    "selectedTaskId": None,
+    "selectedPlanId": None,
     "selectedJobId": None,
 }
 
@@ -127,7 +129,7 @@ class AppStateStore:
             "appointedChiefId",
             "selectedJobId",
         }
-        optional_keys = {"appointedOfficeCharacterIds"}
+        optional_keys = {"appointedOfficeCharacterIds", "selectedTaskId", "selectedPlanId"}
         expected_keys = required_keys | optional_keys
         actual_keys = set(state)
         missing_keys = sorted(required_keys - actual_keys)
@@ -168,6 +170,8 @@ class AppStateStore:
             "selectedRecruitCandidateId": self._optional_string(state.get("selectedRecruitCandidateId"), "selectedRecruitCandidateId"),
             "appointedChiefId": appointed_chief_id,
             "appointedOfficeCharacterIds": appointed_office_character_ids,
+            "selectedTaskId": self._optional_string(state.get("selectedTaskId"), "selectedTaskId"),
+            "selectedPlanId": self._optional_string(state.get("selectedPlanId"), "selectedPlanId"),
             "selectedJobId": self._optional_string(state.get("selectedJobId"), "selectedJobId"),
         }
 

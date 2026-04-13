@@ -1,9 +1,14 @@
 import {
-  createRun,
+  approveTask,
+  cancelTask,
+  createTask,
+  generateTaskPlan,
   getAppState,
   getAssetCatalog,
   getMeta,
   getRun,
+  getTask,
+  getTasks,
   getRuns,
   updateAppState,
   updateRoleAssetCard,
@@ -59,6 +64,8 @@ function getDefaultPersistentAppState() {
     selectedRecruitCandidateId: null,
     appointedChiefId: null,
     appointedOfficeCharacterIds: {},
+    selectedTaskId: null,
+    selectedPlanId: null,
     selectedJobId: null,
   };
 }
@@ -101,6 +108,8 @@ function buildPersistentAppStateSnapshot(source) {
     selectedRecruitCandidateId: normalizeOptionalId(payload.selectedRecruitCandidateId),
     appointedChiefId,
     appointedOfficeCharacterIds,
+    selectedTaskId: normalizeOptionalId(payload.selectedTaskId),
+    selectedPlanId: normalizeOptionalId(payload.selectedPlanId),
     selectedJobId: normalizeOptionalId(payload.selectedJobId),
   };
 }
@@ -125,15 +134,64 @@ function chooseCurrentView(explicitHashView, currentView) {
   return KNOWN_VIEWS.has(currentView) ? currentView : "board";
 }
 
-function chooseSelectedJobId(runs, selectedJobId) {
+function chooseSelectedTaskId(tasks, selectedTaskId, fallbackSelectedJobId = null) {
+  if (!Array.isArray(tasks)) {
+    return normalizeOptionalId(selectedTaskId);
+  }
+
+  if (selectedTaskId && tasks.some((task) => task?.task?.task_id === selectedTaskId)) {
+    return selectedTaskId;
+  }
+
+  if (fallbackSelectedJobId) {
+    const matchedTask = tasks.find((task) => (task.runs || []).some((run) => run.job_id === fallbackSelectedJobId));
+    if (matchedTask?.task?.task_id) {
+      return matchedTask.task.task_id;
+    }
+  }
+
+  return tasks[0]?.task?.task_id || null;
+}
+
+function chooseSelectedTask(tasks, selectedTaskId) {
+  if (!selectedTaskId || !Array.isArray(tasks)) {
+    return null;
+  }
+  return tasks.find((task) => task?.task?.task_id === selectedTaskId) || null;
+}
+
+function chooseSelectedPlanId(taskBundle, selectedPlanId) {
+  const currentPlanId = normalizeOptionalId(taskBundle?.plan?.plan_id);
+  if (!currentPlanId) {
+    return null;
+  }
+  if (selectedPlanId && selectedPlanId === currentPlanId) {
+    return selectedPlanId;
+  }
+  return currentPlanId;
+}
+
+function chooseSelectedJobId(runs, selectedJobId, taskBundle = null) {
+  const preferredRunId = normalizeOptionalId(taskBundle?.active_run_id || taskBundle?.task?.active_run_id);
+
   if (!Array.isArray(runs)) {
-    return normalizeOptionalId(selectedJobId);
+    return preferredRunId || normalizeOptionalId(selectedJobId);
+  }
+
+  if (preferredRunId && runs.some((run) => run.job_id === preferredRunId)) {
+    return preferredRunId;
   }
 
   if (selectedJobId && runs.some((run) => run.job_id === selectedJobId)) {
     return selectedJobId;
   }
-  return runs[0]?.job_id || null;
+
+  const latestTaskRunId = taskBundle?.runs?.[0]?.job_id;
+  if (latestTaskRunId && runs.some((run) => run.job_id === latestTaskRunId)) {
+    return latestTaskRunId;
+  }
+
+  return null;
 }
 
 function chooseActiveMarketSelection(assetCatalog, activeMarketKind, activeMarketId) {
@@ -248,9 +306,12 @@ function chooseOpenTaskPanelId(openTaskPanelId, selectedJobId) {
   return nextPanelId;
 }
 
-function reconcilePersistentAppState(persistedState, runs, assetCatalog, explicitHashView = null) {
+function reconcilePersistentAppState(persistedState, tasks, runs, assetCatalog, explicitHashView = null) {
   const snapshot = buildPersistentAppStateSnapshot(persistedState);
-  const selectedJobId = chooseSelectedJobId(runs, snapshot.selectedJobId);
+  const selectedTaskId = chooseSelectedTaskId(tasks, snapshot.selectedTaskId, snapshot.selectedJobId);
+  const selectedTask = chooseSelectedTask(tasks, selectedTaskId);
+  const selectedPlanId = chooseSelectedPlanId(selectedTask, snapshot.selectedPlanId);
+  const selectedJobId = chooseSelectedJobId(runs, snapshot.selectedJobId, selectedTask);
   const appointedOfficeCharacterIds = chooseAppointedOfficeCharacterIds(
     assetCatalog,
     snapshot.appointedOfficeCharacterIds,
@@ -265,7 +326,13 @@ function reconcilePersistentAppState(persistedState, runs, assetCatalog, explici
     selectedRecruitCandidateId: chooseSelectedRecruitCandidateId(assetCatalog, snapshot.selectedRecruitCandidateId),
     appointedChiefId,
     appointedOfficeCharacterIds,
+    selectedTaskId,
+    selectedTask,
+    selectedPlanId,
+    activeTask: selectedTask,
+    activePlan: selectedTask?.plan || null,
     selectedJobId,
+    activeRun: null,
   };
 }
 
@@ -377,6 +444,7 @@ async function loadAssetCatalog() {
     );
     const reconciledState = reconcilePersistentAppState(
       buildPersistentAppStateSnapshot(getState()),
+      getState().tasks,
       getState().runs,
       assetCatalog,
       getExplicitHashView(),
@@ -397,45 +465,106 @@ async function loadAssetCatalog() {
   }
 }
 
+async function refreshTasks() {
+  const tasks = await getTasks();
+  const nextSelectedTaskId = chooseSelectedTaskId(tasks, getState().selectedTaskId, getState().selectedJobId);
+  const selectedTask = nextSelectedTaskId ? await getTask(nextSelectedTaskId).catch(() => null) : null;
+  updateState({
+    tasks,
+    selectedTaskId: nextSelectedTaskId,
+    selectedTask,
+    selectedPlanId: chooseSelectedPlanId(selectedTask, getState().selectedPlanId),
+    activeTask: selectedTask,
+    activePlan: selectedTask?.plan || null,
+  });
+}
+
 async function refreshRuns() {
   const runs = await getRuns();
-  const nextSelectedJobId = chooseSelectedJobId(runs, getState().selectedJobId);
+  const nextSelectedJobId = chooseSelectedJobId(runs, getState().selectedJobId, getState().selectedTask);
   updateState({
     runs,
     selectedJobId: nextSelectedJobId,
   });
 }
 
+async function refreshSelectedTask() {
+  const { selectedTaskId, runs, activeArtifactId } = getState();
+  if (!selectedTaskId) {
+    updateState({
+      selectedTask: null,
+      selectedPlanId: null,
+      activeTask: null,
+      activePlan: null,
+      selectedJobId: null,
+      selectedRun: null,
+      activeRun: null,
+      activeArtifactId: null,
+    });
+    return;
+  }
+
+  const task = await getTask(selectedTaskId);
+  const nextSelectedJobId = chooseSelectedJobId(runs, getState().selectedJobId, task);
+  const selectedRun = nextSelectedJobId ? await getRun(nextSelectedJobId).catch(() => null) : null;
+  updateState({
+    selectedTask: task,
+    selectedPlanId: chooseSelectedPlanId(task, getState().selectedPlanId),
+    activeTask: task,
+    activePlan: task?.plan || null,
+    selectedJobId: nextSelectedJobId,
+    selectedRun,
+    activeRun: selectedRun,
+    activeArtifactId: selectedRun ? pickDefaultArtifact(selectedRun, activeArtifactId) : null,
+  });
+}
+
 async function refreshSelectedRun() {
   const { selectedJobId, activeArtifactId } = getState();
   if (!selectedJobId) {
-    updateState({ selectedRun: null, activeArtifactId: null });
+    updateState({ selectedRun: null, activeRun: null, activeArtifactId: null });
     return;
   }
 
   const run = await getRun(selectedJobId);
   updateState({
     selectedRun: run,
+    activeRun: run,
     activeArtifactId: pickDefaultArtifact(run, activeArtifactId),
   });
 }
 
 async function refreshAll() {
   try {
-    const runs = await getRuns();
+    const [tasks, runs] = await Promise.all([getTasks(), getRuns()]);
     const currentState = getState();
     const reconciledState = reconcilePersistentAppState(
       buildPersistentAppStateSnapshot(currentState),
+      tasks,
       runs,
       currentState.assetCatalog,
       getExplicitHashView(),
     );
-    const selectedRun = reconciledState.selectedJobId ? await getRun(reconciledState.selectedJobId) : null;
+    const selectedTask = reconciledState.selectedTaskId
+      ? await getTask(reconciledState.selectedTaskId).catch(() => null)
+      : null;
+    const nextSelectedTaskId = selectedTask?.task?.task_id || null;
+    const selectedPlanId = chooseSelectedPlanId(selectedTask, reconciledState.selectedPlanId);
+    const selectedJobId = chooseSelectedJobId(runs, reconciledState.selectedJobId, selectedTask);
+    const selectedRun = selectedJobId ? await getRun(selectedJobId).catch(() => null) : null;
 
     updateState({
+      tasks,
       runs,
       ...reconciledState,
+      selectedTaskId: nextSelectedTaskId,
+      selectedTask,
+      selectedPlanId,
+      activeTask: selectedTask,
+      activePlan: selectedTask?.plan || null,
+      selectedJobId,
       selectedRun,
+      activeRun: selectedRun,
       activeArtifactId: selectedRun ? pickDefaultArtifact(selectedRun, currentState.activeArtifactId) : null,
       error: null,
       lastRefreshedAt: new Date().toISOString(),
@@ -448,12 +577,14 @@ async function refreshAll() {
 async function hydratePersistedWorkspaceState() {
   const explicitHashView = getExplicitHashView();
 
-  const [runsResult, assetCatalogResult, appStateResult] = await Promise.allSettled([
+  const [tasksResult, runsResult, assetCatalogResult, appStateResult] = await Promise.allSettled([
+    getTasks(),
     getRuns(),
     getAssetCatalog(),
     getAppState(),
   ]);
 
+  const tasks = tasksResult.status === "fulfilled" ? tasksResult.value : null;
   const runs = runsResult.status === "fulfilled" ? runsResult.value : null;
   const assetCatalog = assetCatalogResult.status === "fulfilled" ? assetCatalogResult.value : null;
   const appStatePayload = appStateResult.status === "fulfilled"
@@ -462,11 +593,17 @@ async function hydratePersistedWorkspaceState() {
   const persistedState = buildPersistentAppStateSnapshot(appStatePayload?.state);
   const reconciledState = reconcilePersistentAppState(
     persistedState,
+    tasks,
     runs,
     assetCatalog,
     explicitHashView,
   );
-  const selectedRun = reconciledState.selectedJobId ? await getRun(reconciledState.selectedJobId).catch(() => null) : null;
+  const selectedTask = reconciledState.selectedTaskId
+    ? await getTask(reconciledState.selectedTaskId).catch(() => null)
+    : null;
+  const selectedPlanId = chooseSelectedPlanId(selectedTask, reconciledState.selectedPlanId);
+  const selectedJobId = chooseSelectedJobId(runs, reconciledState.selectedJobId, selectedTask);
+  const selectedRun = selectedJobId ? await getRun(selectedJobId).catch(() => null) : null;
   const marketSelection = chooseActiveMarketSelection(
     assetCatalog,
     getState().activeMarketKind,
@@ -474,14 +611,27 @@ async function hydratePersistedWorkspaceState() {
   );
 
   updateState({
+    tasks: tasks || [],
     runs: runs || [],
+    ...reconciledState,
+    selectedTaskId: selectedTask?.task?.task_id || null,
+    selectedTask,
+    selectedPlanId,
+    activeTask: selectedTask,
+    activePlan: selectedTask?.plan || null,
+    selectedJobId,
     selectedRun,
+    activeRun: selectedRun,
     activeArtifactId: selectedRun ? pickDefaultArtifact(selectedRun, null) : null,
     assetCatalog,
     assetCatalogError: assetCatalogResult.status === "fulfilled" ? null : assetCatalogResult.reason?.message || "资产清单读取失败。",
     ...marketSelection,
-    ...reconciledState,
-    error: runsResult.status === "fulfilled" ? null : runsResult.reason?.message || "任务列表读取失败。",
+    error:
+      tasksResult.status === "fulfilled" && runsResult.status === "fulfilled"
+        ? null
+        : tasksResult.reason?.message
+          || runsResult.reason?.message
+          || "任务列表读取失败。",
     lastRefreshedAt: new Date().toISOString(),
   });
 
@@ -553,7 +703,7 @@ async function handleSubmit(event) {
 
   updateState({ isSubmitting: true });
   submitButton.disabled = true;
-  submitButton.textContent = "正在发单...";
+  submitButton.textContent = "CEO 正在立 Plan...";
 
   try {
     const payload = {
@@ -564,12 +714,24 @@ async function handleSubmit(event) {
       language: "zh-CN",
     };
 
-    const response = await createRun(payload);
+    const createdTask = await createTask(payload);
+    const taskId = createdTask?.task?.task_id;
+    if (!taskId) {
+      throw new Error("创建任务后未返回 task_id。");
+    }
+    const plannedTask = await generateTaskPlan(taskId);
     document.getElementById("runForm").reset();
     updateState({
-      selectedJobId: response.job_id,
+      selectedTaskId: taskId,
+      selectedTask: plannedTask,
+      selectedPlanId: plannedTask?.plan?.plan_id || null,
+      activeTask: plannedTask,
+      activePlan: plannedTask?.plan || null,
+      selectedJobId: null,
+      selectedRun: null,
+      activeRun: null,
       currentView: "board",
-      openTaskPanelId: "mission",
+      openTaskPanelId: "queue",
     });
     navigate("board");
     await refreshAll();
@@ -579,7 +741,7 @@ async function handleSubmit(event) {
   } finally {
     updateState({ isSubmitting: false });
     submitButton.disabled = false;
-    submitButton.textContent = "发布委托";
+    submitButton.textContent = "生成 Plan";
   }
 }
 
@@ -637,7 +799,7 @@ function bindEvents() {
 
   document.addEventListener("click", (event) => {
     const target = event.target.closest(
-      "[data-view], [data-job-id], [data-artifact-id], [data-market-id], [data-office-id], [data-task-panel-id], [data-action], [data-recruit-nav], [data-recruit-candidate-id]",
+      "[data-view], [data-job-id], [data-task-id], [data-artifact-id], [data-market-id], [data-office-id], [data-task-panel-id], [data-action], [data-recruit-nav], [data-recruit-candidate-id]",
     );
     if (!target) return;
 
@@ -689,6 +851,17 @@ function bindEvents() {
       return;
     }
 
+    if (target.dataset.taskId) {
+      updateState({
+        selectedTaskId: target.dataset.taskId,
+        currentView: "board",
+        openTaskPanelId: "queue",
+      });
+      navigate("board");
+      void refreshSelectedTask();
+      return;
+    }
+
     if (target.dataset.officeId) {
       updateState({
         selectedOfficeId: target.dataset.officeId,
@@ -733,6 +906,68 @@ function bindEvents() {
 
       updateState(buildOfficeAppointmentPatch(getState(), officeId, characterId));
       navigate("board");
+      return;
+    }
+
+    if (target.dataset.action === "approve-selected-task") {
+      const taskId = normalizeOptionalId(getState().selectedTaskId);
+      if (!taskId) {
+        return;
+      }
+
+      updateState({ isSubmitting: true });
+      void approveTask(taskId)
+        .then((response) => {
+          updateState({
+            selectedTaskId: response?.task?.task_id || taskId,
+            selectedTask: response,
+            selectedPlanId: response?.plan?.plan_id || null,
+            activeTask: response,
+            activePlan: response?.plan || null,
+            selectedJobId: response?.run?.job_id || response?.task?.active_run_id || null,
+            currentView: "board",
+            openTaskPanelId: "mission",
+            error: null,
+          });
+          navigate("board");
+          return refreshAll();
+        })
+        .catch((error) => {
+          updateState({ error: error.message });
+          window.alert(error.message);
+        })
+        .finally(() => {
+          updateState({ isSubmitting: false });
+        });
+      return;
+    }
+
+    if (target.dataset.action === "cancel-selected-task") {
+      const taskId = normalizeOptionalId(getState().selectedTaskId);
+      if (!taskId) {
+        return;
+      }
+
+      updateState({ isSubmitting: true });
+      void cancelTask(taskId)
+        .then((response) => {
+          updateState({
+            selectedTaskId: response?.task?.task_id || taskId,
+            selectedTask: response,
+            selectedPlanId: response?.plan?.plan_id || null,
+            activeTask: response,
+            activePlan: response?.plan || null,
+            error: null,
+          });
+          return refreshAll();
+        })
+        .catch((error) => {
+          updateState({ error: error.message });
+          window.alert(error.message);
+        })
+        .finally(() => {
+          updateState({ isSubmitting: false });
+        });
       return;
     }
 

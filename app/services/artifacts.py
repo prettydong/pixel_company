@@ -34,6 +34,8 @@ class ArtifactStore:
             "service": "research_report",
             "topic": request_payload["topic"],
             "target_audience": request_payload["target_audience"],
+            "task_id": request_payload.get("task_id"),
+            "plan_id": request_payload.get("plan_id"),
             "error_message": None,
         }
         self._write_json(job_dir / "request.json", request_payload)
@@ -117,6 +119,8 @@ class ArtifactStore:
                 {
                     **status,
                     "business_goal": request_payload.get("business_goal"),
+                    "task_id": status.get("task_id") or request_payload.get("task_id"),
+                    "plan_id": status.get("plan_id") or request_payload.get("plan_id"),
                     "has_result": (job_dir / "result.json").exists(),
                 }
             )

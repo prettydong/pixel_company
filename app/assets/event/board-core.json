@@ -334,10 +334,10 @@
         "character_id": "appointed_office_character",
         "fallback_name": "成员"
       },
-      "text": "我是 {appointed_office_character_name}。{office_label} 这边我先接住了。你想继续招人、发委托，还是先看看别的房间？",
+      "text": "我是 {appointed_office_character_name}。{office_label} 这边我先接住了。你要继续补人、回总裁办看任务，还是先看看别的房间？",
       "buttons": [
         { "label": "看招募", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "回总裁办", "kind": "office", "target": "dispatcher" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     },
@@ -358,7 +358,6 @@
       "buttons": [
         { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
         { "label": "看招募", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     },
@@ -375,10 +374,10 @@
         "type": "lead",
         "fallback_name": "阿尼亚"
       },
-      "text": "{office_label} 现在还空着，不过 CEO 已经到位啦。你点一下，我就继续陪你把这里的人补上。",
+      "text": "{office_label} 现在还空着，不过 CEO 已经到位啦。你要继续给这间补人，或者先回总裁办看任务，都可以。",
       "buttons": [
         { "label": "给这间招人", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "回总裁办", "kind": "office", "target": "dispatcher" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     },
@@ -399,7 +398,6 @@
       "buttons": [
         { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
         { "label": "看招募", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     },
@@ -416,10 +414,10 @@
         "type": "lead",
         "fallback_name": "阿尼亚"
       },
-      "text": "{office_label} 先空着也没关系。CEO 已经在位了，后面我再陪你慢慢把这些房间补齐。",
+      "text": "{office_label} 先空着也没关系。CEO 已经在位了，任务和 Plan 还是先在总裁办统筹，我后面再陪你把这些房间补齐。",
       "buttons": [
         { "label": "看招募", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "回总裁办", "kind": "office", "target": "dispatcher" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     },
@@ -440,7 +438,6 @@
       "buttons": [
         { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
         { "label": "看招募", "kind": "panel", "target": "recruit" },
-        { "label": "发布委托", "kind": "panel", "target": "compose" },
         { "label": "换个房间", "kind": "panel", "target": "rooms" }
       ]
     }

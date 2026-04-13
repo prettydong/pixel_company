@@ -625,13 +625,68 @@ function renderError(state) {
 function renderFooter(state) {
   const selectedOffice = getSelectedOffice(state.selectedOfficeId);
   const selectedRun = state.selectedRun;
+  const selectedTask = state.selectedTask?.task || state.activeTask?.task || null;
   const activeAgent = selectedRun?.status?.current_agent;
   const activeMember = OFFICE_TEAM.find((member) => member.id === activeAgent);
 
   refs.footerOffice.textContent = selectedOffice?.label || "-";
-  refs.footerMission.textContent = compactText(selectedRun?.request?.topic || selectedRun?.status?.job_id || "-", 28);
+  refs.footerMission.textContent = compactText(
+    selectedTask?.topic || selectedRun?.request?.topic || selectedRun?.status?.job_id || "-",
+    28,
+  );
   refs.footerAgent.textContent = activeMember?.name || activeAgent || "-";
   refs.footerRefresh.textContent = state.lastRefreshedAt ? formatTime(state.lastRefreshedAt) : "-";
+}
+
+function getSelectedTaskBundle(state) {
+  return state.selectedTask || state.activeTask || null;
+}
+
+function getSelectedTaskRecord(state) {
+  return getSelectedTaskBundle(state)?.task || null;
+}
+
+function getSelectedPlanRecord(state) {
+  return getSelectedTaskBundle(state)?.plan || state.activePlan || null;
+}
+
+function getSelectedTaskRunSummary(state) {
+  const taskBundle = getSelectedTaskBundle(state);
+  const preferredRunId = state.selectedJobId || taskBundle?.task?.active_run_id || taskBundle?.active_run_id || null;
+  if (preferredRunId) {
+    const matchedRun = (taskBundle?.runs || []).find((run) => run.job_id === preferredRunId);
+    if (matchedRun) {
+      return matchedRun;
+    }
+  }
+
+  return taskBundle?.runs?.[0] || null;
+}
+
+function getTaskStatusLabel(status) {
+  const labels = {
+    draft: "草稿",
+    planning: "立案中",
+    awaiting_approval: "待确认开工",
+    approved: "已批准",
+    running: "执行中",
+    done: "已完成",
+    failed: "已失败",
+    cancelled: "已取消",
+  };
+
+  return labels[status] || status || "-";
+}
+
+function getPlanStatusLabel(status) {
+  const labels = {
+    missing: "未生成",
+    generating: "生成中",
+    ready: "可确认",
+    superseded: "已替换",
+  };
+
+  return labels[status] || status || "-";
 }
 
 function renderBoardView(state) {
@@ -672,20 +727,21 @@ function getSelectedOffice(selectedOfficeId) {
 
 function resolveDialoguePanel(state) {
   const selectedRun = state.selectedRun;
+  const selectedTask = getSelectedTaskBundle(state);
   const preferredPanel = state.openTaskPanelId || (selectedRun ? "mission" : "idle");
 
   const panels = {
     idle: { label: "工作台", body: "" },
-    mission: { label: "当前委托", body: "" },
+    mission: { label: "当前执行", body: renderMissionPanel(selectedRun, selectedTask) },
     recruit: { label: "人员招募", body: "" },
-    queue: { label: "任务列表", body: "" },
+    queue: { label: "当前 Plan", body: renderTaskQueue(selectedTask, state.tasks || [], state.selectedTaskId, state.isSubmitting) },
     compose: {
-      label: "新建委托",
+      label: "新建任务",
       body: `<div class="story-compose-box">${renderCreateForm(state.isSubmitting)}</div>`,
     },
-    feed: { label: "运行日志", body: "" },
-    report: { label: "最终报告", body: "" },
-    rooms: { label: "房间切换", body: "" },
+    feed: { label: "运行日志", body: renderFeedPanel(selectedRun) },
+    report: { label: "最终报告", body: renderReportPanel(selectedRun, selectedTask) },
+    rooms: { label: "房间切换", body: renderRoomPanel(state.selectedOfficeId) },
   };
 
   return panels[preferredPanel] ? { id: preferredPanel, ...panels[preferredPanel] } : { id: "idle", ...panels.idle };
@@ -1060,8 +1116,9 @@ function buildRecruitDialogueChoices(state, selectedOffice) {
   return choices;
 }
 
-function getBoardEventBundle(state) {
-  return state.assetCatalog?.events?.board_core || null;
+function getBoardEventBundles(state) {
+  const events = state.assetCatalog?.events || {};
+  return [events.board_task, events.board_core].filter(Boolean);
 }
 
 function getBoardOfficeGroup(selectedOffice) {
@@ -1072,6 +1129,9 @@ function buildBoardEventContext(state, selectedOffice, panelId) {
   const { candidates, candidate } = resolveRecruitCandidate(state);
   const appointedChief = getAppointedChief(state);
   const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOffice.id);
+  const selectedTask = getSelectedTaskRecord(state);
+  const selectedPlan = getSelectedPlanRecord(state);
+  const activeRun = state.selectedRun || null;
 
   return {
     panel_id: panelId,
@@ -1079,7 +1139,15 @@ function buildBoardEventContext(state, selectedOffice, panelId) {
     office_group: getBoardOfficeGroup(selectedOffice),
     office_empty: isEmptyOfficeForRecruitPrompt(state, selectedOffice),
     appointed_chief: Boolean(appointedChief),
-    has_selected_run: Boolean(state.selectedRun),
+    has_selected_run: Boolean(activeRun),
+    has_active_task: Boolean(selectedTask),
+    has_active_run: Boolean(activeRun),
+    task_status: selectedTask?.status || "missing",
+    plan_status: selectedPlan?.status || "missing",
+    selected_task_id: selectedTask?.task_id || "",
+    selected_plan_id: selectedPlan?.plan_id || "",
+    task_topic: selectedTask?.topic || "",
+    plan_headline: selectedPlan?.headline || "",
     selected_candidate_id: candidate?.id || "",
     candidate_count: candidates.length,
     office_label: selectedOffice.label,
@@ -1090,6 +1158,8 @@ function buildBoardEventContext(state, selectedOffice, panelId) {
       || appointedOfficeCharacter?.ui_label
       || appointedOfficeCharacter?.id
       || "这位同事",
+    task_status_label: getTaskStatusLabel(selectedTask?.status),
+    plan_status_label: getPlanStatusLabel(selectedPlan?.status),
   };
 }
 
@@ -1107,12 +1177,18 @@ function matchesBoardEvent(eventDefinition, context) {
     && matchesBoardEventRule(match.office_group, context.office_group)
     && matchesBoardEventRule(match.appointed_chief, context.appointed_chief)
     && matchesBoardEventRule(match.office_empty, context.office_empty)
-    && matchesBoardEventRule(match.has_selected_run, context.has_selected_run);
+    && matchesBoardEventRule(match.has_selected_run, context.has_selected_run)
+    && matchesBoardEventRule(match.has_active_task, context.has_active_task)
+    && matchesBoardEventRule(match.has_active_run, context.has_active_run)
+    && matchesBoardEventRule(match.task_status, context.task_status)
+    && matchesBoardEventRule(match.plan_status, context.plan_status)
+    && matchesBoardEventRule(match.selected_task_id, context.selected_task_id)
+    && matchesBoardEventRule(match.selected_plan_id, context.selected_plan_id);
 }
 
 function interpolateBoardEventText(template, context) {
   return String(template || "").replace(
-    /\{(office_label|candidate_name|candidate_count|appointed_chief_name|appointed_office_character_name)\}/g,
+    /\{(office_label|candidate_name|candidate_count|appointed_chief_name|appointed_office_character_name|task_topic|plan_headline|task_status_label|plan_status_label)\}/g,
     (_, key) => {
     const value = context[key];
     return value === undefined || value === null ? "" : String(value);
@@ -1201,8 +1277,8 @@ function resolveBoardEventChoices(eventDefinition, context) {
 }
 
 function resolveBoardEvent(state, selectedOffice, panelId) {
-  const bundle = getBoardEventBundle(state);
-  if (!bundle) {
+  const bundles = getBoardEventBundles(state);
+  if (!bundles.length) {
     return null;
   }
 
@@ -1211,21 +1287,25 @@ function resolveBoardEvent(state, selectedOffice, panelId) {
     return null;
   }
 
-  const matchedEvent = (bundle.events || []).find((eventDefinition) => matchesBoardEvent(eventDefinition, context));
-  if (!matchedEvent) {
-    console.warn(`[board-events] No event matched panel=${panelId} office=${selectedOffice.id}`);
-    return null;
+  for (const bundle of bundles) {
+    const matchedEvent = (bundle.events || []).find((eventDefinition) => matchesBoardEvent(eventDefinition, context));
+    if (matchedEvent) {
+      return {
+        id: matchedEvent.id,
+        text: interpolateBoardEventText(matchedEvent.text, context),
+        choices: resolveBoardEventChoices(matchedEvent, context),
+        speaker: resolveBoardEventSpeaker(state, matchedEvent.speaker),
+      };
+    }
   }
 
-  return {
-    id: matchedEvent.id,
-    text: interpolateBoardEventText(matchedEvent.text, context),
-    choices: resolveBoardEventChoices(matchedEvent, context),
-    speaker: resolveBoardEventSpeaker(state, matchedEvent.speaker),
-  };
+  console.warn(`[board-events] No event matched panel=${panelId} office=${selectedOffice.id}`);
+  return null;
 }
 
 function buildDialogueStateModel(state, selectedOffice, panelId) {
+  const selectedTask = getSelectedTaskRecord(state);
+  const selectedPlan = getSelectedPlanRecord(state);
   const selectedRun = state.selectedRun;
   const officeLabel = selectedOffice.label;
   const isCoreOffice = OFFICE_TEAM.some((member) => member.id === selectedOffice.id);
@@ -1238,11 +1318,9 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
   const reportExcerpt = compactText((selectedRun?.result?.report_markdown || "").replace(/\s+/g, " "), 100);
   const defaultReturnPanelId = getDefaultBoardReturnPanelId(state);
 
-  if (panelId === "idle" || panelId === "recruit" || panelId === "rooms") {
-    const boardEvent = resolveBoardEvent(state, selectedOffice, panelId);
-    if (boardEvent) {
-      return boardEvent;
-    }
+  const boardEvent = resolveBoardEvent(state, selectedOffice, panelId);
+  if (boardEvent) {
+    return boardEvent;
   }
 
   if (panelId === "rooms") {
@@ -1259,18 +1337,20 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
   }
 
   if (panelId === "queue") {
-    const runChoices = state.runs.slice(0, 5).map((run) => createJobChoice(compactText(run.topic || run.job_id, 14), run.job_id));
     return {
-      id: selectedRun ? "queue-active" : "queue-idle",
-      text: state.runs.length
+      id: selectedTask ? "queue-task-active" : "queue-task-idle",
+      text: state.tasks.length
         ? isAssignedSpeaker
-          ? `手里现在有 ${state.runs.length} 单。你点下面的名字，我带你切过去看。`
-          : `手里现在有 ${state.runs.length} 单呢。你点下面的名字，我就带你切过去看。`
+          ? `现在手里有 ${state.tasks.length} 张任务单。你点下面的名字，我带你切到当前 Plan。`
+          : `现在手里有 ${state.tasks.length} 张任务单呢。你点一下，我就带你切到对应 Plan。`
         : isAssignedSpeaker
-          ? "现在还没有委托。你要开第一单的话，我这边随时接。"
-          : "现在还没有委托。你想的话，我可以陪你先开第一单。",
+          ? "现在还没有任务单。你要开第一单的话，我这边随时接。"
+          : "现在还没有任务单。你想的话，我可以陪你先开第一单。",
       choices: [
-        ...runChoices,
+        ...(selectedTask && selectedPlan?.status === "ready" ? [createActionChoice("确认开工", "approve-selected-task")] : []),
+        ...(selectedTask && !["running", "done", "failed", "cancelled"].includes(selectedTask.status)
+          ? [createActionChoice("放弃这单", "cancel-selected-task")]
+          : []),
         createPanelChoice(selectedRun ? "回到汇报" : "回到工作台", defaultReturnPanelId),
       ],
     };
@@ -1278,14 +1358,14 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
 
   if (panelId === "compose") {
     return {
-      id: selectedRun ? "compose-active" : "compose-idle",
-      text: selectedRun
+      id: selectedTask ? "compose-task-active" : "compose-idle",
+      text: selectedTask
         ? isAssignedSpeaker
-          ? "要再开一单也行。你把主题和目标写给我，我来接这份需求。"
-          : "想再开一单也可以。你把主题和目标写给我，我来帮你挂出去。"
+          ? "要再立一单也行。你把主题和目标写给我，我来先生成下一份 Plan。"
+          : "想再立一单也可以。你把主题和目标写给我，我来帮你先生成 Plan。"
         : isAssignedSpeaker
-          ? "你想做什么就写在下面吧。我先接住，再把它立成一单新委托。"
-          : "想做什么就写在下面吧。我先帮你接住，再把它挂成一单新委托。",
+          ? "你想做什么就写在下面吧。我先接住，再把它立成一张任务单和一份 CEO Plan。"
+          : "想做什么就写在下面吧。我先帮你接住，再把它立成一张任务单和一份 CEO Plan。",
       choices: [
         createPanelChoice("先不发", defaultReturnPanelId),
         createPanelChoice("换个房间", "rooms"),
@@ -1343,7 +1423,6 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
         choices: [
           createActionChoice("先招 CEO", "open-recruit-ceo"),
           createPanelChoice("看招募", "recruit"),
-          createPanelChoice("发布委托", "compose"),
           createPanelChoice("换个房间", "rooms"),
         ],
       };
@@ -1353,10 +1432,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
       const appointedOfficeCharacterName = appointedOfficeCharacter.display_name || appointedOfficeCharacter.id || "这位同事";
       return {
         id: `idle-office-appointed-${selectedOffice.id}`,
-        text: `我是 ${appointedOfficeCharacterName}。${officeLabel} 这边我先接住了。你想继续招人、发委托，还是先看看别的房间？`,
+        text: `我是 ${appointedOfficeCharacterName}。${officeLabel} 这边我先接住了。你要继续补人、回总裁办看任务，还是先看看别的房间？`,
         choices: [
           createPanelChoice("看招募", "recruit"),
-          createPanelChoice("发布委托", "compose"),
+          createOfficeChoice("回总裁办", "dispatcher"),
           createPanelChoice("换个房间", "rooms"),
         ],
       };
@@ -1366,10 +1445,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
       if (appointedChief) {
         return {
           id: `idle-no-run-core-appointed-${selectedOffice.id}`,
-          text: `${officeLabel} 现在还空着，不过 CEO 已经到位啦。你点一下，我就继续陪你把这里的人补上。`,
+          text: `${officeLabel} 现在还空着，不过 CEO 已经到位啦。你要继续给这间补人，或者先回总裁办看任务，都可以。`,
           choices: [
             createPanelChoice("给这间招人", "recruit"),
-            createPanelChoice("发布委托", "compose"),
+            createOfficeChoice("回总裁办", "dispatcher"),
             createPanelChoice("换个房间", "rooms"),
           ],
         };
@@ -1381,7 +1460,6 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
         choices: [
           createActionChoice("先招 CEO", "open-recruit-ceo"),
           createPanelChoice("看招募", "recruit"),
-          createPanelChoice("发布委托", "compose"),
           createPanelChoice("换个房间", "rooms"),
         ],
       };
@@ -1390,10 +1468,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     if (appointedChief) {
       return {
         id: `idle-no-run-support-appointed-${selectedOffice.id}`,
-        text: `${officeLabel} 先空着也没关系。CEO 已经在位了，后面我再陪你慢慢把这些房间补齐。`,
+        text: `${officeLabel} 先空着也没关系。CEO 已经在位了，任务和 Plan 还是先在总裁办统筹，我后面再陪你把这些房间补齐。`,
         choices: [
           createPanelChoice("看招募", "recruit"),
-          createPanelChoice("发布委托", "compose"),
+          createOfficeChoice("回总裁办", "dispatcher"),
           createPanelChoice("换个房间", "rooms"),
         ],
       };
@@ -1405,7 +1483,6 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
       choices: [
         createActionChoice("先招 CEO", "open-recruit-ceo"),
         createPanelChoice("看招募", "recruit"),
-        createPanelChoice("发布委托", "compose"),
         createPanelChoice("换个房间", "rooms"),
       ],
     };
@@ -1530,6 +1607,8 @@ function buildStoryDialogueAnimationKey(state, model) {
     model.panelId,
     model.stateId || "default",
     model.speakerName || "speaker",
+    state.selectedTaskId || "none",
+    state.selectedPlanId || "none",
     state.selectedJobId || "none",
     state.selectedRecruitCandidateId || "none",
   ].join("::");
@@ -1740,7 +1819,21 @@ function renderTaskSection(panelId, title, openPanelId, content) {
   `;
 }
 
-function renderMissionPanel(selectedRun) {
+function renderMissionPanel(selectedRun, selectedTask) {
+  const task = selectedTask?.task || null;
+
+  if (!selectedRun) {
+    return `
+      <div class="story-brief-list">
+        <div class="story-brief-row">
+          <span>当前任务</span>
+          <strong>${escapeHtml(compactText(task?.topic || "还没有执行中的任务", 22))}</strong>
+        </div>
+        <p class="story-brief-note">先把 Plan 确认开工，执行链才会从 CEO / Dispatcher 正式跑起来。</p>
+      </div>
+    `;
+  }
+
   const request = selectedRun.request || {};
   const status = selectedRun.status || {};
   const progress = `${status.progress || 0}%`;
@@ -1749,8 +1842,8 @@ function renderMissionPanel(selectedRun) {
   return `
     <div class="story-brief-list">
       <div class="story-brief-row">
-        <span>委托</span>
-        <strong>${escapeHtml(compactText(request.topic || status.job_id || "-", 22))}</strong>
+        <span>任务</span>
+        <strong>${escapeHtml(compactText(task?.topic || request.topic || status.job_id || "-", 22))}</strong>
       </div>
       <div class="story-brief-row">
         <span>进度</span>
@@ -1794,21 +1887,75 @@ function renderRecruitmentPanel() {
   `;
 }
 
-function renderRunQueue(runs, selectedJobId) {
-  if (!runs.length) {
-    return '<div class="story-brief-empty">现在还没有任务。</div>';
+function renderTaskQueue(selectedTask, tasks, selectedTaskId, isSubmitting) {
+  if (!tasks.length) {
+    return '<div class="story-brief-empty">现在还没有任务单。先在下面写一单，CEO 才能开始立 Plan。</div>';
   }
 
+  const taskRecord = selectedTask?.task || null;
+  const planRecord = selectedTask?.plan || null;
+  const latestRun = selectedTask?.runs?.[0] || null;
+  const checklist = (planRecord?.launch_checklist || []).slice(0, 3);
+
   return `
-      <div class="story-queue-list">
-      ${runs
+    <div class="story-brief-list">
+      <div class="story-brief-row">
+        <span>当前任务</span>
+        <strong>${escapeHtml(compactText(taskRecord?.topic || "未选中任务", 24))}</strong>
+      </div>
+      <div class="story-brief-row">
+        <span>任务状态</span>
+        <strong>${escapeHtml(getTaskStatusLabel(taskRecord?.status))}</strong>
+      </div>
+      <div class="story-brief-row">
+        <span>Plan 状态</span>
+        <strong>${escapeHtml(getPlanStatusLabel(planRecord?.status))}</strong>
+      </div>
+      <div class="story-brief-row">
+        <span>最近执行</span>
+        <strong>${escapeHtml(latestRun?.job_id || "-")}</strong>
+      </div>
+      ${taskRecord?.business_goal
+        ? `
+          <div class="story-brief-row">
+            <span>目标</span>
+            <strong>${escapeHtml(compactText(taskRecord.business_goal, 24))}</strong>
+          </div>
+        `
+        : ""}
+      ${planRecord?.headline
+        ? `<p class="story-brief-note">${escapeHtml(planRecord.headline)}</p>`
+        : '<p class="story-brief-note">当前还没有 CEO Plan。</p>'}
+      ${checklist.length
+        ? `
+          <div class="story-feed-list">
+            ${checklist
+              .map(
+                (item) => `
+                  <div class="story-feed-row">
+                    <strong>Checklist</strong>
+                    <p>${escapeHtml(compactText(item, 52))}</p>
+                  </div>
+                `,
+              )
+              .join("")}
+          </div>
+        `
+        : ""}
+      <p class="story-brief-note">${isSubmitting ? "系统正在处理当前动作，先别重复点。" : "下面是最近的任务单；点任一条，就能切到对应 Plan。"}
+      </p>
+    </div>
+    <div class="story-queue-list">
+      ${tasks
         .slice(0, 4)
-        .map((run) => {
-          const activeClass = run.job_id === selectedJobId ? " story-queue-item-active" : "";
+        .map((taskBundle) => {
+          const itemTask = taskBundle.task || {};
+          const itemPlan = taskBundle.plan || {};
+          const activeClass = itemTask.task_id === selectedTaskId ? " story-queue-item-active" : "";
           return `
-            <button type="button" class="story-queue-item${activeClass}" data-job-id="${escapeHtml(run.job_id)}">
-              <strong>${escapeHtml(compactText(run.topic || run.job_id, 24))}</strong>
-              <span>${escapeHtml(statusLabel(run.status))} · ${escapeHtml(formatTime(run.updated_at))}</span>
+            <button type="button" class="story-queue-item${activeClass}" data-task-id="${escapeHtml(itemTask.task_id || "")}">
+              <strong>${escapeHtml(compactText(itemTask.topic || itemTask.task_id || "-", 24))}</strong>
+              <span>${escapeHtml(getTaskStatusLabel(itemTask.status))} · ${escapeHtml(getPlanStatusLabel(itemPlan.status))}</span>
             </button>
           `;
         })
@@ -1821,12 +1968,12 @@ function renderCreateForm(isSubmitting) {
   return `
     <form id="runForm" class="run-form story-run-form">
       <label>
-        <span>委托主题</span>
-        <input id="topic" name="topic" placeholder="例如：先做一个 CEO 招募方案" required />
+        <span>任务主题</span>
+        <input id="topic" name="topic" placeholder="例如：梳理下一阶段任务系统设计方案" required />
       </label>
       <label>
         <span>你想达成什么</span>
-        <textarea id="businessGoal" name="business_goal" rows="2" placeholder="例如：给我一份能马上执行的步骤表" required></textarea>
+        <textarea id="businessGoal" name="business_goal" rows="2" placeholder="例如：先生成一份可确认开工的 CEO Plan" required></textarea>
       </label>
       <div class="story-form-inline">
         <label>
@@ -1839,7 +1986,7 @@ function renderCreateForm(isSubmitting) {
         </label>
       </div>
       <div class="story-form-actions">
-        <button type="submit" id="submitButton" class="pixel-btn pixel-btn-primary">${isSubmitting ? "正在发单..." : "发布委托"}</button>
+        <button type="submit" id="submitButton" class="pixel-btn pixel-btn-primary">${isSubmitting ? "CEO 正在立 Plan..." : "生成 Plan"}</button>
       </div>
     </form>
   `;
@@ -1868,7 +2015,11 @@ function renderFeedPanel(selectedRun) {
   `;
 }
 
-function renderReportPanel(selectedRun) {
+function renderReportPanel(selectedRun, selectedTask) {
+  if (!selectedRun) {
+    return `<p class="story-report-excerpt">${escapeHtml(selectedTask?.plan?.headline || "当前还没有最终报告。先让 CEO Plan 开工，执行完成后这里会展示交付摘要。")}</p>`;
+  }
+
   const report = selectedRun.result?.report_markdown || "任务尚未产出最终报告。";
   return `<p class="story-report-excerpt">${escapeHtml(compactText(report.replace(/\s+/g, " "), 220))}</p>`;
 }

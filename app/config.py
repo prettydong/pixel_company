@@ -20,6 +20,7 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     base_dir: Path
     artifacts_dir: Path
+    tasks_dir: Path
     runs_dir: Path
     web_dir: Path
     assets_dir: Path
@@ -33,6 +34,7 @@ class Settings:
 
 def get_settings() -> Settings:
     artifacts_dir = BASE_DIR / "artifacts"
+    tasks_dir = artifacts_dir / "tasks"
     runs_dir = artifacts_dir / "runs"
     web_dir = BASE_DIR / "app" / "web"
     assets_dir = BASE_DIR / "app" / "assets"
@@ -41,6 +43,7 @@ def get_settings() -> Settings:
     return Settings(
         base_dir=BASE_DIR,
         artifacts_dir=artifacts_dir,
+        tasks_dir=tasks_dir,
         runs_dir=runs_dir,
         web_dir=web_dir,
         assets_dir=assets_dir,
@@ -55,6 +58,7 @@ def get_settings() -> Settings:
 
 def ensure_runtime_dirs(settings: Settings) -> None:
     settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
+    settings.tasks_dir.mkdir(parents=True, exist_ok=True)
     settings.runs_dir.mkdir(parents=True, exist_ok=True)
     settings.runtime_dir.mkdir(parents=True, exist_ok=True)
     (settings.runtime_dir / "xdg-data").mkdir(parents=True, exist_ok=True)

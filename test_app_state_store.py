@@ -15,6 +15,7 @@ def build_test_settings(base_dir: Path) -> Settings:
     return Settings(
         base_dir=base_dir,
         artifacts_dir=artifacts_dir,
+        tasks_dir=artifacts_dir / "tasks",
         runs_dir=artifacts_dir / "runs",
         web_dir=current.web_dir,
         assets_dir=current.assets_dir,
@@ -42,6 +43,8 @@ class AppStateStoreTests(unittest.TestCase):
             self.assertEqual(payload["state"]["selectedOfficeId"], "dispatcher")
             self.assertEqual(payload["state"]["openTaskPanelId"], "idle")
             self.assertEqual(payload["state"]["appointedOfficeCharacterIds"], {})
+            self.assertIsNone(payload["state"]["selectedTaskId"])
+            self.assertIsNone(payload["state"]["selectedPlanId"])
 
     def test_save_state_persists_json_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -61,6 +64,8 @@ class AppStateStoreTests(unittest.TestCase):
                             "dispatcher": "conan",
                             "strategist": "aniya",
                         },
+                        "selectedTaskId": "task_123",
+                        "selectedPlanId": "plan_123",
                         "selectedJobId": "job_123",
                     }
                 }
@@ -71,6 +76,8 @@ class AppStateStoreTests(unittest.TestCase):
             self.assertEqual((settings.artifacts_dir / "app-state.json").exists(), True)
             self.assertEqual(store.get_state()["state"]["appointedChiefId"], "conan")
             self.assertEqual(store.get_state()["state"]["appointedOfficeCharacterIds"]["strategist"], "aniya")
+            self.assertEqual(store.get_state()["state"]["selectedTaskId"], "task_123")
+            self.assertEqual(store.get_state()["state"]["selectedPlanId"], "plan_123")
 
     def test_save_state_rejects_invalid_view(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

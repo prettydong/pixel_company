@@ -20,6 +20,7 @@
 - `JSON artifacts` 持久化运行状态
 - `Starlette + uvicorn` 提供本地 API 和静态 SPA 页面
 - 前端通过 `2s` 轮询 API 感知 agent 执行进度
+- 任务主模型已经收口成 `Task -> Plan -> Run`
 - 可切换 `mock runner`，先把控制台跑通，再接真实 `CrewAI`
 - 支持开发模式拆分成 `API 服务` 和 `Web 开发服务`
 - `Web 开发服务` 会监控 `app/web/` 和 `app/assets/` 变更并自动刷新页面
@@ -106,11 +107,30 @@ USE_MOCK_RUNNER=true ./venv/bin/python main.py --mode dev
 - `GET /api/app-state`
 - `PUT /api/app-state`
 - `DELETE /api/app-state`
+- `GET /api/tasks`
+- `POST /api/tasks`
+- `GET /api/tasks/{task_id}`
+- `POST /api/tasks/{task_id}/plan`
+- `POST /api/tasks/{task_id}/approve`
+- `POST /api/tasks/{task_id}/cancel`
+- `GET /api/tasks/{task_id}/runs`
 - `GET /api/runs`
 - `POST /api/runs`
 - `GET /api/runs/{job_id}`
 
 ## Artifact 目录
+
+任务事实层会写到：
+
+```text
+artifacts/tasks/<task_id>/
+├── task.json
+├── plan.json
+├── approval.json
+├── timeline.jsonl
+└── runs/
+    └── index.json
+```
 
 每次运行都会写到：
 

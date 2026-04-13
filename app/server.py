@@ -9,7 +9,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from app.config import Settings, ensure_runtime_dirs, get_settings
-from app.models import RunCreatePayload
+from app.models import RunCreatePayload, TaskCreatePayload
 from app.services.app_state import AppStateStore, AppStateStoreError
 from app.services.artifacts import ArtifactStore
 from app.services.asset_catalog import AssetCatalogError, build_asset_catalog
@@ -20,6 +20,7 @@ from app.services.role_asset_cards import (
     load_role_asset_card,
     save_role_asset_card,
 )
+from app.services.task_store import TaskStore, TaskStoreError
 
 
 def create_app(settings: Settings | None = None) -> Starlette:
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     app_state_store = AppStateStore(settings)
     artifact_store = ArtifactStore(settings)
+    task_store = TaskStore(settings)
     job_runner = JobRunner(settings, artifact_store)
 
     async def index(_: Request) -> FileResponse:
@@ -48,6 +50,66 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     async def list_runs(_: Request) -> JSONResponse:
         return JSONResponse({"runs": artifact_store.list_runs()})
+
+    def task_store_error_response(exc: TaskStoreError) -> JSONResponse:
+        status_code = 404 if "not found" in str(exc).lower() else 400
+        return JSONResponse({"error": str(exc)}, status_code=status_code)
+
+    async def list_tasks(_: Request) -> JSONResponse:
+        return JSONResponse({"tasks": task_store.list_tasks(artifact_store=artifact_store)})
+
+    async def get_task(request: Request) -> JSONResponse:
+        task_id = request.path_params["task_id"]
+        task = task_store.get_task(task_id, artifact_store=artifact_store)
+        if task is None:
+            return JSONResponse({"error": f"Task {task_id} not found."}, status_code=404)
+        return JSONResponse(task)
+
+    async def create_task(request: Request) -> JSONResponse:
+        try:
+            payload = TaskCreatePayload.model_validate(await request.json())
+        except JSONDecodeError:
+            return JSONResponse({"error": "Request body must be valid JSON."}, status_code=400)
+        except ValidationError as exc:
+            return JSONResponse({"error": exc.errors()}, status_code=400)
+
+        try:
+            task = task_store.create_task(payload.model_dump())
+        except TaskStoreError as exc:
+            return task_store_error_response(exc)
+        return JSONResponse(task, status_code=201)
+
+    async def generate_task_plan(request: Request) -> JSONResponse:
+        task_id = request.path_params["task_id"]
+        try:
+            task = task_store.generate_plan(task_id)
+        except TaskStoreError as exc:
+            return task_store_error_response(exc)
+        return JSONResponse(task)
+
+    async def approve_task(request: Request) -> JSONResponse:
+        task_id = request.path_params["task_id"]
+        try:
+            task = task_store.approve_task(task_id, job_runner.submit)
+        except TaskStoreError as exc:
+            return task_store_error_response(exc)
+        return JSONResponse(task)
+
+    async def cancel_task(request: Request) -> JSONResponse:
+        task_id = request.path_params["task_id"]
+        try:
+            task = task_store.cancel_task(task_id)
+        except TaskStoreError as exc:
+            return task_store_error_response(exc)
+        return JSONResponse(task)
+
+    async def list_task_runs(request: Request) -> JSONResponse:
+        task_id = request.path_params["task_id"]
+        try:
+            runs = task_store.list_task_runs(task_id, artifact_store)
+        except TaskStoreError as exc:
+            return task_store_error_response(exc)
+        return JSONResponse({"runs": runs})
 
     async def get_app_state(_: Request) -> JSONResponse:
         try:
@@ -126,6 +188,13 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/assets", endpoint=list_assets, methods=["GET"]),
         Route("/api/assets/roles/{role_id:str}", endpoint=get_role_asset, methods=["GET"]),
         Route("/api/assets/roles/{role_id:str}", endpoint=update_role_asset, methods=["PUT"]),
+        Route("/api/tasks", endpoint=list_tasks, methods=["GET"]),
+        Route("/api/tasks", endpoint=create_task, methods=["POST"]),
+        Route("/api/tasks/{task_id:str}", endpoint=get_task, methods=["GET"]),
+        Route("/api/tasks/{task_id:str}/plan", endpoint=generate_task_plan, methods=["POST"]),
+        Route("/api/tasks/{task_id:str}/approve", endpoint=approve_task, methods=["POST"]),
+        Route("/api/tasks/{task_id:str}/cancel", endpoint=cancel_task, methods=["POST"]),
+        Route("/api/tasks/{task_id:str}/runs", endpoint=list_task_runs, methods=["GET"]),
         Route("/api/runs", endpoint=list_runs, methods=["GET"]),
         Route("/api/runs", endpoint=create_run, methods=["POST"]),
         Route("/api/runs/{job_id:str}", endpoint=get_run, methods=["GET"]),

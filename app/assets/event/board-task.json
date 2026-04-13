@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "event_set": "board_task",
+  "events": [
+    {
+      "id": "dispatcher-idle-appointed-no-task",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": false
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "我是 {appointed_chief_name}。总裁办现在没有挂单，最该做的，是先把下一张任务单立起来，再生成第一份可确认开工的 Plan。",
+      "buttons": [
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-idle-appointed-plan-ready",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "awaiting_approval",
+        "plan_status": "ready"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》这单的 Plan 已经立好，现在就差你拍板开工。你可以先看 Plan，再决定要不要发车。",
+      "buttons": [
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-idle-appointed-running",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_run": true,
+        "task_status": "running"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》已经在执行链上跑起来了。你现在可以听进度汇报、回看当前 Plan，或者顺手再立下一单。",
+      "buttons": [
+        { "label": "听进度汇报", "kind": "panel", "target": "mission" },
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-idle-appointed-done",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "done"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》已经交付完了。你可以先看结果，再决定是复盘这单，还是直接起下一份 Plan。",
+      "buttons": [
+        { "label": "看结果", "kind": "panel", "target": "report" },
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-compose-appointed",
+      "match": {
+        "panel_id": "compose",
+        "office_id": "dispatcher",
+        "appointed_chief": true
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "把任务主题、业务目标和限制写给我。我会先把它收成任务单，再给你一份可以确认开工的 CEO Plan。",
+      "buttons": [
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-queue-plan-ready",
+      "match": {
+        "panel_id": "queue",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "awaiting_approval",
+        "plan_status": "ready"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "这就是《{task_topic}》的当前 Plan：{plan_headline}。只要你点头，我就正式让执行链开跑。",
+      "buttons": [
+        { "label": "确认开工", "kind": "action", "target": "approve-selected-task" },
+        { "label": "放弃这单", "kind": "action", "target": "cancel-selected-task" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-queue-running",
+      "match": {
+        "panel_id": "queue",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "running"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》已经按 Plan 开工了。这里是当前任务单和 Plan 摘要；要看现场，直接切去进度汇报。",
+      "buttons": [
+        { "label": "听进度汇报", "kind": "panel", "target": "mission" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-queue-done",
+      "match": {
+        "panel_id": "queue",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "done"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》这单已经收口。这里留的是任务单和 Plan 摘要，你要看交付结果的话，直接切到结果页就行。",
+      "buttons": [
+        { "label": "看结果", "kind": "panel", "target": "report" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-mission-running",
+      "match": {
+        "panel_id": "mission",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_run": true,
+        "task_status": "running"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》正在执行。你先看当前进度，如果要回溯职责分配，就切回当前 Plan。",
+      "buttons": [
+        { "label": "看日志", "kind": "panel", "target": "feed" },
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-feed-running",
+      "match": {
+        "panel_id": "feed",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_run": true,
+        "task_status": "running"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "这里是《{task_topic}》的最新现场记录。我会继续盯着交接，你有需要就随时切回总览或当前 Plan。",
+      "buttons": [
+        { "label": "听进度汇报", "kind": "panel", "target": "mission" },
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-report-done",
+      "match": {
+        "panel_id": "report",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_active_task": true,
+        "task_status": "done"
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "《{task_topic}》的最终交付已经回来了。你先看结果，接着我们可以复盘这份 Plan，或者直接起下一单。",
+      "buttons": [
+        { "label": "看当前 Plan", "kind": "panel", "target": "queue" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "下新 Plan", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    }
+  ]
+}

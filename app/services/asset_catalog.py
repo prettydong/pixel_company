@@ -7,10 +7,12 @@ from typing import Any
 
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-BOARD_EVENT_PANEL_IDS = {"idle", "recruit", "rooms"}
+BOARD_EVENT_PANEL_IDS = {"idle", "recruit", "rooms", "queue", "compose", "mission", "feed", "report"}
 BOARD_EVENT_OFFICE_GROUPS = {"core", "support", "any"}
 BOARD_EVENT_SPEAKER_TYPES = {"character", "lead"}
 BOARD_EVENT_BUTTON_KINDS = {"panel", "action", "office", "recruit_nav"}
+BOARD_EVENT_TASK_STATUSES = {"draft", "planning", "awaiting_approval", "approved", "running", "done", "failed", "cancelled", "missing"}
+BOARD_EVENT_PLAN_STATUSES = {"missing", "generating", "ready", "superseded"}
 ROOM_LABELS = {
     "dispatcher": "总裁办",
     "strategist": "HR办",
@@ -329,6 +331,12 @@ def _validate_board_event_match(match: Any, relative_path: str, index: int) -> d
         "appointed_chief",
         "office_empty",
         "has_selected_run",
+        "has_active_task",
+        "has_active_run",
+        "task_status",
+        "plan_status",
+        "selected_task_id",
+        "selected_plan_id",
     }
     unknown_keys = sorted(key for key in match if key not in allowed_keys)
     if unknown_keys:
@@ -354,6 +362,21 @@ def _validate_board_event_match(match: Any, relative_path: str, index: int) -> d
         if key in match:
             validated[key] = _validate_board_event_match_flag(match.get(key), f"{path}.{key}")
 
+    for key, allowed_values in (
+        ("task_status", BOARD_EVENT_TASK_STATUSES),
+        ("plan_status", BOARD_EVENT_PLAN_STATUSES),
+    ):
+        if key in match:
+            validated[key] = _validate_board_event_match_enum(match.get(key), f"{path}.{key}", allowed_values)
+
+    for key in ("has_active_task", "has_active_run"):
+        if key in match:
+            validated[key] = _validate_board_event_match_flag(match.get(key), f"{path}.{key}")
+
+    for key in ("selected_task_id", "selected_plan_id"):
+        if key in match:
+            validated[key] = _validate_board_event_match_string(match.get(key), f"{path}.{key}")
+
     return validated
 
 
@@ -363,6 +386,20 @@ def _validate_board_event_match_flag(value: Any, path: str) -> bool | str:
     if isinstance(value, bool):
         return value
     raise AssetCatalogError(f"Event match field must be true, false, or 'any': {path}")
+
+
+def _validate_board_event_match_enum(value: Any, path: str, allowed_values: set[str]) -> str:
+    compact = _require_string(value, path)
+    if compact == "any":
+        return compact
+    if compact not in allowed_values:
+        raise AssetCatalogError(f"Invalid event match value in {path}: {compact}")
+    return compact
+
+
+def _validate_board_event_match_string(value: Any, path: str) -> str:
+    compact = _require_string(value, path)
+    return compact
 
 
 def _validate_board_event_speaker(speaker: Any, relative_path: str, index: int) -> dict[str, Any]:

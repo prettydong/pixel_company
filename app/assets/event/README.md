@@ -1,11 +1,14 @@
 # Board Event Assets
 
-`event/` 目录用于存放看板页的交互事件定义。v1 先只管理 `Board` 核心事件，不覆盖 `market / control / artifacts`。
+`event/` 目录用于存放看板页的交互事件定义。当前分成两层：
+- `board-core.json`：办公室、招募、房间切换
+- `board-task.json`：总裁办任务生命周期（Task / Plan / Run）
 
 ## 当前文件
 - `board-core.json`
+- `board-task.json`
 
-## `board-core.json` 结构
+## 事件文件结构
 - 顶层字段：
   - `version`
   - `event_set`
@@ -18,12 +21,18 @@
   - `buttons`
 
 ## `match`
-- `panel_id`: `idle | recruit | rooms`
+- `panel_id`: `idle | recruit | rooms | queue | compose | mission | feed | report`
 - `office_id`: 具体房间 id，可省略
 - `office_group`: `core | support | any`
 - `appointed_chief`: `true | false | "any"`
 - `office_empty`: `true | false | "any"`
 - `has_selected_run`: `true | false | "any"`
+- `has_active_task`: `true | false | "any"`
+- `has_active_run`: `true | false | "any"`
+- `task_status`: `draft | planning | awaiting_approval | approved | running | done | failed | cancelled | missing | any`
+- `plan_status`: `missing | generating | ready | superseded | any`
+- `selected_task_id`: 具体 task id，或 `any`
+- `selected_plan_id`: 具体 plan id，或 `any`
 
 首条命中即生效，事件数组顺序就是优先级。
 
@@ -57,3 +66,7 @@
 - `{candidate_count}`
 - `{appointed_chief_name}`
 - `{appointed_office_character_name}`
+- `{task_topic}`
+- `{plan_headline}`
+- `{task_status_label}`
+- `{plan_status_label}`

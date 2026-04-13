@@ -50,6 +50,48 @@ export function updateRoleAssetCard(roleId, payload) {
   });
 }
 
+export async function getTasks() {
+  const payload = await fetchJson("/api/tasks");
+  return payload.tasks || [];
+}
+
+export function getTask(taskId) {
+  return fetchJson(`/api/tasks/${encodeURIComponent(taskId)}`);
+}
+
+export function createTask(payload) {
+  return fetchJson("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function generateTaskPlan(taskId) {
+  return fetchJson(`/api/tasks/${encodeURIComponent(taskId)}/plan`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function approveTask(taskId) {
+  return fetchJson(`/api/tasks/${encodeURIComponent(taskId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function cancelTask(taskId) {
+  return fetchJson(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function getTaskRuns(taskId) {
+  const payload = await fetchJson(`/api/tasks/${encodeURIComponent(taskId)}/runs`);
+  return payload.runs || [];
+}
+
 export async function getRuns() {
   const payload = await fetchJson("/api/runs");
   return payload.runs || [];

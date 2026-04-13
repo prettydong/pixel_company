@@ -55,12 +55,16 @@ class AssetCatalogTests(unittest.TestCase):
     def test_asset_catalog_exposes_board_event_bundle(self) -> None:
         catalog = build_asset_catalog(get_settings().assets_dir)
         board_core = catalog["events"]["board_core"]
+        board_task = catalog["events"]["board_task"]
         event_ids = {entry["id"] for entry in board_core["events"]}
+        task_event_ids = {entry["id"] for entry in board_task["events"]}
 
         self.assertEqual(board_core["version"], 1)
         self.assertEqual(board_core["event_set"], "board_core")
+        self.assertEqual(board_task["event_set"], "board_task")
         self.assertIn("dispatcher-idle-unappointed", event_ids)
         self.assertIn("dispatcher-recruit-unappointed-idle", event_ids)
+        self.assertIn("dispatcher-queue-plan-ready", task_event_ids)
 
     def test_asset_catalog_rejects_invalid_event_button_kind(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -112,7 +116,7 @@ class AssetCatalogTests(unittest.TestCase):
                         {
                             "id": "dispatcher-invalid-panel",
                             "match": {
-                                "panel_id": "mission",
+                                "panel_id": "launch",
                                 "office_id": "dispatcher",
                             },
                             "speaker": {
@@ -142,6 +146,7 @@ class AssetCatalogTests(unittest.TestCase):
         self.assertIn("/api/app-state", route_paths)
         self.assertIn("/api/assets", route_paths)
         self.assertIn("/api/assets/roles/{role_id:str}", route_paths)
+        self.assertIn("/api/tasks", route_paths)
 
 
 if __name__ == "__main__":
