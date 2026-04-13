@@ -1,0 +1,316 @@
+{
+  "version": 1,
+  "event_set": "board_core",
+  "events": [
+    {
+      "id": "rooms-dispatcher-appointed-active",
+      "match": {
+        "panel_id": "rooms",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_selected_run": true
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "你想换地方的话，点下面的房间名就行。我带你过去看。",
+      "buttons": [
+        { "label": "总裁办", "kind": "office", "target": "dispatcher" },
+        { "label": "HR办", "kind": "office", "target": "strategist" },
+        { "label": "RD办公", "kind": "office", "target": "researcher" },
+        { "label": "市场办", "kind": "office", "target": "producer" },
+        { "label": "测试室", "kind": "office", "target": "reviewer" },
+        { "label": "前台", "kind": "office", "target": "reception" },
+        { "label": "档案室", "kind": "office", "target": "archive" },
+        { "label": "休息区", "kind": "office", "target": "breakroom" },
+        { "label": "回到汇报", "kind": "panel", "target": "mission" }
+      ]
+    },
+    {
+      "id": "rooms-dispatcher-appointed-idle",
+      "match": {
+        "panel_id": "rooms",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "你想换地方的话，点下面的房间名就行。我带你过去看。",
+      "buttons": [
+        { "label": "总裁办", "kind": "office", "target": "dispatcher" },
+        { "label": "HR办", "kind": "office", "target": "strategist" },
+        { "label": "RD办公", "kind": "office", "target": "researcher" },
+        { "label": "市场办", "kind": "office", "target": "producer" },
+        { "label": "测试室", "kind": "office", "target": "reviewer" },
+        { "label": "前台", "kind": "office", "target": "reception" },
+        { "label": "档案室", "kind": "office", "target": "archive" },
+        { "label": "休息区", "kind": "office", "target": "breakroom" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" }
+      ]
+    },
+    {
+      "id": "rooms-default-active",
+      "match": {
+        "panel_id": "rooms",
+        "office_group": "any",
+        "appointed_chief": "any",
+        "has_selected_run": true
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "先看看 {office_label} 吧。想换地方的话，点下面的房间名就好。",
+      "buttons": [
+        { "label": "总裁办", "kind": "office", "target": "dispatcher" },
+        { "label": "HR办", "kind": "office", "target": "strategist" },
+        { "label": "RD办公", "kind": "office", "target": "researcher" },
+        { "label": "市场办", "kind": "office", "target": "producer" },
+        { "label": "测试室", "kind": "office", "target": "reviewer" },
+        { "label": "前台", "kind": "office", "target": "reception" },
+        { "label": "档案室", "kind": "office", "target": "archive" },
+        { "label": "休息区", "kind": "office", "target": "breakroom" },
+        { "label": "回到汇报", "kind": "panel", "target": "mission" }
+      ]
+    },
+    {
+      "id": "rooms-default-idle",
+      "match": {
+        "panel_id": "rooms",
+        "office_group": "any",
+        "appointed_chief": "any",
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "先看看 {office_label} 吧。想换地方的话，点下面的房间名就好。",
+      "buttons": [
+        { "label": "总裁办", "kind": "office", "target": "dispatcher" },
+        { "label": "HR办", "kind": "office", "target": "strategist" },
+        { "label": "RD办公", "kind": "office", "target": "researcher" },
+        { "label": "市场办", "kind": "office", "target": "producer" },
+        { "label": "测试室", "kind": "office", "target": "reviewer" },
+        { "label": "前台", "kind": "office", "target": "reception" },
+        { "label": "档案室", "kind": "office", "target": "archive" },
+        { "label": "休息区", "kind": "office", "target": "breakroom" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" }
+      ]
+    },
+    {
+      "id": "dispatcher-recruit-appointed-active",
+      "match": {
+        "panel_id": "recruit",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_selected_run": true
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "委托这边我先替你盯着，总裁办现在先由 {appointed_chief_name} 顶着。你要是想换人，再挑一位我也替你记。",
+      "buttons": [
+        { "label": "上一位候选", "kind": "recruit_nav", "target": "prev" },
+        { "label": "下一位候选", "kind": "recruit_nav", "target": "next" },
+        { "label": "就是他了", "kind": "action", "target": "appoint-dispatcher-chief" },
+        { "label": "听你汇报", "kind": "panel", "target": "mission" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-recruit-appointed-idle",
+      "match": {
+        "panel_id": "recruit",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "总裁办现在先由 {appointed_chief_name} 顶着。你要是改主意了，再挑一位我也替你记。",
+      "buttons": [
+        { "label": "上一位候选", "kind": "recruit_nav", "target": "prev" },
+        { "label": "下一位候选", "kind": "recruit_nav", "target": "next" },
+        { "label": "就是他了", "kind": "action", "target": "appoint-dispatcher-chief" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-recruit-unappointed-active",
+      "match": {
+        "panel_id": "recruit",
+        "office_id": "dispatcher",
+        "appointed_chief": false,
+        "has_selected_run": true
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "这边委托继续跑着，我先把 {candidate_count} 位 CEO 候选请过来了。现在看到的是 {candidate_name}，你先挑，我替你记着。",
+      "buttons": [
+        { "label": "上一位候选", "kind": "recruit_nav", "target": "prev" },
+        { "label": "下一位候选", "kind": "recruit_nav", "target": "next" },
+        { "label": "就是他了", "kind": "action", "target": "appoint-dispatcher-chief" },
+        { "label": "听你汇报", "kind": "panel", "target": "mission" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-recruit-unappointed-idle",
+      "match": {
+        "panel_id": "recruit",
+        "office_id": "dispatcher",
+        "appointed_chief": false,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "我先把 {candidate_count} 位 CEO 候选请过来了。现在看到的是 {candidate_name}，你先挑一圈，我替你记着。",
+      "buttons": [
+        { "label": "上一位候选", "kind": "recruit_nav", "target": "prev" },
+        { "label": "下一位候选", "kind": "recruit_nav", "target": "next" },
+        { "label": "就是他了", "kind": "action", "target": "appoint-dispatcher-chief" },
+        { "label": "回到工作台", "kind": "panel", "target": "idle" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-idle-appointed",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": true,
+        "office_empty": false,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "character",
+        "character_id": "appointed_chief",
+        "fallback_name": "CEO"
+      },
+      "text": "我是 {appointed_chief_name}。总裁办这边我先接住了。接下来你想发第一单，还是先继续看团队安排？",
+      "buttons": [
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "dispatcher-idle-unappointed",
+      "match": {
+        "panel_id": "idle",
+        "office_id": "dispatcher",
+        "appointed_chief": false,
+        "office_empty": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "总裁办还空着，我先替你物色 CEO。等他入职了，这家公司就算真的开张啦。",
+      "buttons": [
+        { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "core-idle-appointed",
+      "match": {
+        "panel_id": "idle",
+        "office_group": "core",
+        "appointed_chief": true,
+        "office_empty": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "{office_label} 现在还空着，不过 CEO 已经到位啦。你点一下，我就继续陪你把这里的人补上。",
+      "buttons": [
+        { "label": "给这间招人", "kind": "panel", "target": "recruit" },
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "core-idle-unappointed",
+      "match": {
+        "panel_id": "idle",
+        "office_group": "core",
+        "appointed_chief": false,
+        "office_empty": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "{office_label} 现在还没人。等 CEO 到位，我就替你把这间的第一位同事招进来。",
+      "buttons": [
+        { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "support-idle-appointed",
+      "match": {
+        "panel_id": "idle",
+        "office_group": "support",
+        "appointed_chief": true,
+        "office_empty": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "{office_label} 先空着也没关系。CEO 已经在位了，后面我再陪你慢慢把这些房间补齐。",
+      "buttons": [
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    },
+    {
+      "id": "support-idle-unappointed",
+      "match": {
+        "panel_id": "idle",
+        "office_group": "support",
+        "appointed_chief": false,
+        "office_empty": true,
+        "has_selected_run": false
+      },
+      "speaker": {
+        "type": "lead",
+        "fallback_name": "阿尼亚"
+      },
+      "text": "{office_label} 先空着也没关系。我会一边盯 CEO，一边陪你把这些房间慢慢填满。",
+      "buttons": [
+        { "label": "先招 CEO", "kind": "action", "target": "open-recruit-ceo" },
+        { "label": "看招募", "kind": "panel", "target": "recruit" },
+        { "label": "发布委托", "kind": "panel", "target": "compose" },
+        { "label": "换个房间", "kind": "panel", "target": "rooms" }
+      ]
+    }
+  ]
+}

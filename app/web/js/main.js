@@ -1,4 +1,11 @@
-import { createRun, getMeta, getRun, getRuns } from "/static/js/api.js";
+import {
+  createRun,
+  getAssetCatalog,
+  getMeta,
+  getRun,
+  getRuns,
+  updateRoleAssetCard,
+} from "/static/js/api.js";
 import { getViewFromHash, installRouter, navigate } from "/static/js/router.js";
 import { getState, subscribe, updateState } from "/static/js/store.js";
 import { renderApp } from "/static/js/views.js";
@@ -13,10 +20,128 @@ function chooseSelectedJobId(runs, selectedJobId) {
   return runs[0]?.job_id || null;
 }
 
+function chooseActiveMarketSelection(assetCatalog, activeMarketKind, activeMarketId) {
+  const registry = {
+    character: assetCatalog?.characters || [],
+    role: assetCatalog?.roles || [],
+    room: assetCatalog?.rooms || [],
+  };
+
+  if (activeMarketKind && activeMarketId && (registry[activeMarketKind] || []).some((item) => item.id === activeMarketId)) {
+    return {
+      activeMarketKind,
+      activeMarketId,
+    };
+  }
+
+  const firstCharacter = registry.character[0];
+  if (firstCharacter) {
+    return {
+      activeMarketKind: "character",
+      activeMarketId: firstCharacter.id,
+    };
+  }
+
+  const firstRole = registry.role[0];
+  if (firstRole) {
+    return {
+      activeMarketKind: "role",
+      activeMarketId: firstRole.id,
+    };
+  }
+
+  const firstRoom = registry.room[0];
+  if (firstRoom) {
+    return {
+      activeMarketKind: "room",
+      activeMarketId: firstRoom.id,
+    };
+  }
+
+  return {
+    activeMarketKind: null,
+    activeMarketId: null,
+  };
+}
+
+function chooseSelectedRecruitCandidateId(assetCatalog, selectedRecruitCandidateId) {
+  const candidates = assetCatalog?.characters || [];
+  if (selectedRecruitCandidateId && candidates.some((candidate) => candidate.id === selectedRecruitCandidateId)) {
+    return selectedRecruitCandidateId;
+  }
+
+  return candidates[0]?.id || null;
+}
+
+function splitTextareaLines(value) {
+  return String(value || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function setMarketRoleFormStatus(form, message, tone = "muted") {
+  const statusNode = form.querySelector("[data-market-role-status]");
+  if (!statusNode) {
+    return;
+  }
+
+  statusNode.textContent = message;
+  statusNode.className = `market-form-status market-form-status-${tone}`;
+}
+
+function buildRoleAssetPayload(form) {
+  const formData = new FormData(form);
+  return {
+    id: String(form.dataset.roleId || "").trim(),
+    display_name: String(formData.get("display_name") || "").trim(),
+    role_title: String(formData.get("role_title") || "").trim(),
+    department: String(formData.get("department") || "").trim() || null,
+    summary: String(formData.get("summary") || "").trim(),
+    responsibilities: splitTextareaLines(formData.get("responsibilities")),
+    tags: splitTextareaLines(formData.get("tags")),
+    prompt: {
+      role: String(formData.get("prompt_role") || "").trim(),
+      goal: String(formData.get("prompt_goal") || "").trim(),
+      backstory_seed: String(formData.get("prompt_backstory_seed") || "").trim() || null,
+      operating_rules: splitTextareaLines(formData.get("prompt_operating_rules")),
+      output_preferences: splitTextareaLines(formData.get("prompt_output_preferences")),
+    },
+  };
+}
+
 async function loadMeta() {
   const meta = await getMeta();
   updateState({ meta });
   restartPolling();
+}
+
+async function loadAssetCatalog() {
+  try {
+    const assetCatalog = await getAssetCatalog();
+    const marketSelection = chooseActiveMarketSelection(
+      assetCatalog,
+      getState().activeMarketKind,
+      getState().activeMarketId,
+    );
+    const selectedRecruitCandidateId = chooseSelectedRecruitCandidateId(
+      assetCatalog,
+      getState().selectedRecruitCandidateId,
+    );
+
+    updateState({
+      assetCatalog,
+      assetCatalogError: null,
+      selectedRecruitCandidateId,
+      ...marketSelection,
+    });
+  } catch (error) {
+    updateState({
+      assetCatalog: null,
+      assetCatalogError: error.message,
+      selectedRecruitCandidateId: null,
+    });
+  }
 }
 
 async function refreshRuns() {
@@ -113,10 +238,52 @@ async function handleSubmit(event) {
   }
 }
 
+async function handleMarketRoleSubmit(event) {
+  event.preventDefault();
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+
+  const roleId = String(form.dataset.roleId || "").trim();
+  const submitButton = form.querySelector("[data-role-save-button]");
+  if (!roleId || !(submitButton instanceof HTMLButtonElement)) {
+    return;
+  }
+
+  const originalLabel = submitButton.textContent || "保存岗位卡";
+  submitButton.disabled = true;
+  submitButton.textContent = "保存中...";
+  setMarketRoleFormStatus(form, `正在保存 ${roleId} 的岗位卡...`, "pending");
+
+  try {
+    await updateRoleAssetCard(roleId, buildRoleAssetPayload(form));
+    await loadAssetCatalog();
+    updateState({ error: null });
+    window.alert(`${roleId} 岗位卡已保存。`);
+  } catch (error) {
+    updateState({ error: error.message });
+    setMarketRoleFormStatus(form, error.message, "error");
+    window.alert(error.message);
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = originalLabel;
+  }
+}
+
 function bindEvents() {
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.id !== "runForm") {
+    if (!(form instanceof HTMLFormElement)) {
+      return;
+    }
+
+    if (form.id === "marketRoleForm") {
+      void handleMarketRoleSubmit(event);
+      return;
+    }
+
+    if (form.id !== "runForm") {
       return;
     }
 
@@ -124,8 +291,42 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-view], [data-job-id], [data-artifact-id], [data-office-id], [data-task-panel-id], [data-action]");
+    const target = event.target.closest(
+      "[data-view], [data-job-id], [data-artifact-id], [data-market-id], [data-office-id], [data-task-panel-id], [data-action], [data-recruit-nav], [data-recruit-candidate-id]",
+    );
     if (!target) return;
+
+    if (target.dataset.recruitCandidateId) {
+      updateState({
+        selectedRecruitCandidateId: target.dataset.recruitCandidateId,
+        currentView: "board",
+      });
+      navigate("board");
+      return;
+    }
+
+    if (target.dataset.recruitNav) {
+      const candidates = getState().assetCatalog?.characters || [];
+      if (!candidates.length) {
+        return;
+      }
+
+      const currentId = chooseSelectedRecruitCandidateId(
+        getState().assetCatalog,
+        getState().selectedRecruitCandidateId,
+      );
+      const currentIndex = Math.max(0, candidates.findIndex((candidate) => candidate.id === currentId));
+      const direction = target.dataset.recruitNav === "prev" ? -1 : 1;
+      const nextIndex = (currentIndex + direction + candidates.length) % candidates.length;
+      const nextCandidate = candidates[nextIndex];
+
+      updateState({
+        selectedRecruitCandidateId: nextCandidate?.id || null,
+        currentView: "board",
+      });
+      navigate("board");
+      return;
+    }
 
     if (target.dataset.view) {
       navigate(target.dataset.view);
@@ -147,6 +348,7 @@ function bindEvents() {
       updateState({
         selectedOfficeId: target.dataset.officeId,
         currentView: "board",
+        openTaskPanelId: "idle",
       });
       navigate("board");
       return;
@@ -171,12 +373,41 @@ function bindEvents() {
       return;
     }
 
+    if (target.dataset.action === "appoint-dispatcher-chief") {
+      const appointedChiefId = chooseSelectedRecruitCandidateId(
+        getState().assetCatalog,
+        getState().selectedRecruitCandidateId,
+      );
+      if (!appointedChiefId) {
+        return;
+      }
+
+      updateState({
+        appointedChiefId,
+        selectedOfficeId: "dispatcher",
+        currentView: "board",
+        openTaskPanelId: "idle",
+      });
+      navigate("board");
+      return;
+    }
+
     if (target.dataset.artifactId) {
       updateState({
         activeArtifactId: target.dataset.artifactId,
         currentView: "artifacts",
       });
       navigate("artifacts");
+      return;
+    }
+
+    if (target.dataset.marketId) {
+      updateState({
+        activeMarketKind: target.dataset.marketKind || null,
+        activeMarketId: target.dataset.marketId,
+        currentView: "market",
+      });
+      navigate("market");
     }
   });
 }
@@ -192,7 +423,7 @@ async function boot() {
   updateState({ currentView: getViewFromHash() });
 
   await loadMeta();
-  await refreshAll();
+  await Promise.all([refreshAll(), loadAssetCatalog()]);
 }
 
 void boot();

@@ -11,7 +11,14 @@ from starlette.staticfiles import StaticFiles
 from app.config import Settings, ensure_runtime_dirs, get_settings
 from app.models import RunCreatePayload
 from app.services.artifacts import ArtifactStore
+from app.services.asset_catalog import AssetCatalogError, build_asset_catalog
 from app.services.job_runner import JobRunner, STEP_SEQUENCE
+from app.services.role_asset_cards import (
+    RoleAssetCardError,
+    RoleAssetCardNotFoundError,
+    load_role_asset_card,
+    save_role_asset_card,
+)
 
 
 def create_app(settings: Settings | None = None) -> Starlette:
@@ -40,6 +47,35 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def list_runs(_: Request) -> JSONResponse:
         return JSONResponse({"runs": artifact_store.list_runs()})
 
+    async def list_assets(_: Request) -> JSONResponse:
+        try:
+            return JSONResponse(build_asset_catalog(settings.assets_dir))
+        except AssetCatalogError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def get_role_asset(request: Request) -> JSONResponse:
+        role_id = request.path_params["role_id"]
+        try:
+            role_card = load_role_asset_card(settings.assets_dir, role_id)
+        except RoleAssetCardNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except RoleAssetCardError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"role_card": role_card})
+
+    async def update_role_asset(request: Request) -> JSONResponse:
+        role_id = request.path_params["role_id"]
+        try:
+            payload = await request.json()
+        except JSONDecodeError:
+            return JSONResponse({"error": "Request body must be valid JSON."}, status_code=400)
+
+        try:
+            role_card = save_role_asset_card(settings.assets_dir, role_id, payload)
+        except RoleAssetCardError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"role_card": role_card})
+
     async def create_run(request: Request) -> JSONResponse:
         try:
             payload = RunCreatePayload.model_validate(await request.json())
@@ -62,6 +98,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/", endpoint=index),
         Route("/healthz", endpoint=health),
         Route("/api/meta", endpoint=meta),
+        Route("/api/assets", endpoint=list_assets, methods=["GET"]),
+        Route("/api/assets/roles/{role_id:str}", endpoint=get_role_asset, methods=["GET"]),
+        Route("/api/assets/roles/{role_id:str}", endpoint=update_role_asset, methods=["PUT"]),
         Route("/api/runs", endpoint=list_runs, methods=["GET"]),
         Route("/api/runs", endpoint=create_run, methods=["POST"]),
         Route("/api/runs/{job_id:str}", endpoint=get_run, methods=["GET"]),

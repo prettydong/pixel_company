@@ -22,6 +22,17 @@ export function getMeta() {
   return fetchJson("/api/meta");
 }
 
+export function getAssetCatalog() {
+  return fetchJson("/api/assets");
+}
+
+export function updateRoleAssetCard(roleId, payload) {
+  return fetchJson(`/api/assets/roles/${encodeURIComponent(roleId)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getRuns() {
   const payload = await fetchJson("/api/runs");
   return payload.runs || [];

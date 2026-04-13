@@ -29,6 +29,10 @@
 
 - 见 [docs/development-manual.md](/home/zdong/multi-agent/docs/development-manual.md)
 
+## 资产角色卡
+
+- `app/assets` 里的角色设定与资源规范见 [docs/asset-role-cards.md](/home/zdong/multi-agent/docs/asset-role-cards.md)
+
 ## 后端说明
 
 - 角色卡与 CrewAI prompt 结构见 [docs/backend-role-cards.md](/home/zdong/multi-agent/docs/backend-role-cards.md)

@@ -26,3 +26,8 @@
 - Web 页面源码保留在 `app/web/`。
 - 图片、角色立绘、房间背景等静态资源统一放在 `app/assets/`，不要继续塞回 `app/web/assets/`。
 - 浏览器侧资源 URL 保持 `/static/assets/*`，不要因为物理目录迁移而改动现有前端引用规则。
+- 角色目录放在 `app/assets/character/`，岗位目录放在 `app/assets/roles/`。
+- `character` 负责角色人设、语气和视觉资源，`role` 负责岗位目标、职责和规则。
+- 最终 Agent Prompt 的事实来源应理解为 `character + role + task context`。
+- 人才市场右侧允许直接维护 `app/assets/roles/*/role-card.json`，包括岗位设定和 Prompt 字段。
+- `role-card.json` 中的路径统一写相对 `app/assets/` 的相对路径，不写 Web URL。

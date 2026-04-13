@@ -10,6 +10,8 @@ import {
 import { syncPixelScrollbars } from "/static/js/pixel-scroll.js";
 
 const refs = {
+  primaryNav: document.getElementById("primaryNav"),
+  consoleLayout: document.getElementById("consoleLayout"),
   runnerMode: document.getElementById("runnerMode"),
   pollInterval: document.getElementById("pollInterval"),
   totalRuns: document.getElementById("totalRuns"),
@@ -22,6 +24,7 @@ const refs = {
   viewBoard: document.getElementById("viewBoard"),
   viewControl: document.getElementById("viewControl"),
   viewArtifacts: document.getElementById("viewArtifacts"),
+  viewMarket: document.getElementById("viewMarket"),
   errorBanner: document.getElementById("errorBanner"),
 };
 
@@ -142,7 +145,8 @@ const OFFICE_SCENE_SRC = {
 };
 
 const CHARACTER_ASSET_SRC = {
-  aniyaStand: "/static/assets/character/aniya/full-body-002-cutout.png",
+  aniyaStand: "/static/assets/character/aniya/full-body-001-cutout.png",
+  conanStand: "/static/assets/character/conan/full-body-001-cutout.png",
 };
 
 const STORY_DIALOGUE_CHAR_INTERVAL_MS = 28;
@@ -151,11 +155,148 @@ const STORY_SCENE_TRANSITION_MS = 220;
 let storyDialogueTimer = null;
 let storySceneTransitionPhaseTimer = null;
 let storySceneTransitionCleanupTimer = null;
+const marketRegistryScrollOffsets = new Map();
+let storyRecruitLayoutResizeHookInstalled = false;
+let storyRecruitLayoutFrame = 0;
 
 function setInnerHtmlIfChanged(node, html) {
   if (node && node.innerHTML !== html) {
     node.innerHTML = html;
   }
+}
+
+function syncStoryRecruitDetailLayout(recruitShell) {
+  if (!(recruitShell instanceof HTMLElement)) {
+    return;
+  }
+
+  const header = recruitShell.querySelector(".story-recruit-header");
+  const selector = recruitShell.querySelector(".story-recruit-selector");
+  const pagination = recruitShell.querySelector(".story-recruit-pagination");
+  const detail = recruitShell.querySelector(".story-recruit-detail");
+  if (
+    !(header instanceof HTMLElement)
+    || !(selector instanceof HTMLElement)
+    || !(pagination instanceof HTMLElement)
+    || !(detail instanceof HTMLElement)
+  ) {
+    recruitShell.style.removeProperty("--story-recruit-detail-available-block-size");
+    return;
+  }
+
+  const shellStyles = getComputedStyle(recruitShell);
+  const detailStyles = getComputedStyle(detail);
+  const shellRect = recruitShell.getBoundingClientRect();
+  const rowGap = parseFloat(shellStyles.rowGap || shellStyles.gap) || 0;
+  const paddingBlockStart = parseFloat(shellStyles.paddingTop) || 0;
+  const paddingBlockEnd = parseFloat(shellStyles.paddingBottom) || 0;
+  const detailPaddingBlockSize = (parseFloat(detailStyles.paddingTop) || 0)
+    + (parseFloat(detailStyles.paddingBottom) || 0)
+    + (parseFloat(detailStyles.borderTopWidth) || 0)
+    + (parseFloat(detailStyles.borderBottomWidth) || 0);
+  const detailRemainingBlockSize = shellRect.height
+    - paddingBlockStart
+    - paddingBlockEnd
+    - header.getBoundingClientRect().height
+    - selector.getBoundingClientRect().height
+    - pagination.getBoundingClientRect().height
+    - (rowGap * 3);
+  const detailMinimumBlockSize = Math.max(0, Math.min(detailPaddingBlockSize, detailRemainingBlockSize));
+
+  /*
+    介绍框和外层浮层一样，按当前真实 DOM 尺寸实时计算：
+    剩余高度 = 当前浮层总高 - 上下 padding - header - selector - pagination - 三段 row gap
+    最终介绍框高度 = 当前剩余高度。
+    这样窗口缩放时会重新收缩，而多出来的空间优先给底部介绍栏，而不是继续放大上面的角色卡。
+  */
+  const detailAvailableBlockSize = Math.max(
+    detailMinimumBlockSize,
+    detailRemainingBlockSize,
+  );
+
+  recruitShell.style.setProperty("--story-recruit-detail-available-block-size", `${detailAvailableBlockSize}px`);
+}
+
+function syncStoryRecruitLayout() {
+  const boardView = refs.viewBoard;
+  if (!boardView) {
+    return;
+  }
+
+  const stagePanel = boardView.querySelector(".story-stage-panel");
+  const dialoguePanel = boardView.querySelector(".story-dialogue-panel");
+  const recruitSlot = boardView.querySelector("[data-story-recruit-slot]");
+
+  if (!(stagePanel instanceof HTMLElement) || !(dialoguePanel instanceof HTMLElement) || !(recruitSlot instanceof HTMLElement)) {
+    return;
+  }
+
+  if (!recruitSlot.firstElementChild) {
+    recruitSlot.style.removeProperty("--story-recruit-available-block-size");
+    return;
+  }
+
+  const rootStyles = getComputedStyle(document.documentElement);
+  const recruitGap = parseFloat(rootStyles.getPropertyValue("--story-recruit-gap-to-dialogue")) || 12;
+  const stageRect = stagePanel.getBoundingClientRect();
+  const dialogueRect = dialoguePanel.getBoundingClientRect();
+  const availableBlockSize = Math.max(0, dialogueRect.top - stageRect.top - recruitGap);
+
+  recruitSlot.style.setProperty("--story-recruit-available-block-size", `${availableBlockSize}px`);
+
+  const recruitShell = recruitSlot.querySelector("[data-story-recruit-shell]");
+  syncStoryRecruitDetailLayout(recruitShell);
+}
+
+function scheduleStoryRecruitLayoutSync() {
+  if (storyRecruitLayoutFrame) {
+    window.cancelAnimationFrame(storyRecruitLayoutFrame);
+  }
+
+  storyRecruitLayoutFrame = window.requestAnimationFrame(() => {
+    storyRecruitLayoutFrame = 0;
+    syncStoryRecruitLayout();
+  });
+}
+
+function ensureStoryRecruitLayoutResizeHook() {
+  if (storyRecruitLayoutResizeHookInstalled) {
+    return;
+  }
+
+  storyRecruitLayoutResizeHookInstalled = true;
+  window.addEventListener("resize", () => {
+    scheduleStoryRecruitLayoutSync();
+  });
+}
+
+function rememberMarketRegistryScroll() {
+  const viewport = refs.viewMarket?.querySelector(".market-registry-scroll[data-market-scroll-kind]");
+  if (!(viewport instanceof HTMLElement)) {
+    return;
+  }
+
+  const kind = String(viewport.dataset.marketScrollKind || "").trim();
+  if (!kind) {
+    return;
+  }
+
+  marketRegistryScrollOffsets.set(kind, viewport.scrollTop);
+}
+
+function restoreMarketRegistryScroll(kind) {
+  const applyScroll = () => {
+    const viewport = refs.viewMarket?.querySelector(".market-registry-scroll[data-market-scroll-kind]");
+    if (!(viewport instanceof HTMLElement)) {
+      return;
+    }
+
+    const nextTop = marketRegistryScrollOffsets.get(kind) || 0;
+    viewport.scrollTop = nextTop;
+  };
+
+  applyScroll();
+  window.requestAnimationFrame(applyScroll);
 }
 
 function stopStoryDialogueAnimation() {
@@ -249,13 +390,16 @@ function ensureStoryDialogueShell(dialogueSlot) {
   let shell = dialogueSlot.querySelector("[data-story-dialogue-shell]");
   if (!shell) {
     dialogueSlot.innerHTML = `
-      <div class="story-textbox-shell" data-story-dialogue-shell>
-        <div class="story-nameplate">阿尼亚</div>
-        <div class="story-speech">
-          <p data-story-dialogue-text></p>
+      <div class="story-dialogue-stack" data-story-dialogue-stack>
+        <div data-story-recruit-slot></div>
+        <div class="story-textbox-shell" data-story-dialogue-shell>
+          <div class="story-nameplate">阿尼亚</div>
+          <div class="story-speech">
+            <p data-story-dialogue-text></p>
+          </div>
+          <div data-story-dialogue-body></div>
+          <div class="story-choice-row story-choice-row-hidden" data-story-dialogue-choices></div>
         </div>
-        <div data-story-dialogue-body></div>
-        <div class="story-choice-row story-choice-row-hidden" data-story-dialogue-choices></div>
       </div>
     `;
     shell = dialogueSlot.querySelector("[data-story-dialogue-shell]");
@@ -263,6 +407,8 @@ function ensureStoryDialogueShell(dialogueSlot) {
 
   return {
     shell,
+    recruitNode: dialogueSlot.querySelector("[data-story-recruit-slot]"),
+    nameplateNode: shell?.querySelector(".story-nameplate"),
     textNode: shell?.querySelector("[data-story-dialogue-text]"),
     bodyNode: shell?.querySelector("[data-story-dialogue-body]"),
     choicesNode: shell?.querySelector("[data-story-dialogue-choices]"),
@@ -286,19 +432,27 @@ function ensureBoardShell() {
   `;
 }
 
-function renderOfficeStageWithTransition(stageSlot, officeId) {
+function getOfficeStageSignature(state) {
+  return [
+    state.selectedOfficeId || "none",
+    state.selectedOfficeId === "dispatcher" ? (state.appointedChiefId || "aniya") : "board-lead",
+  ].join("::");
+}
+
+function renderOfficeStageWithTransition(stageSlot, state) {
   if (!stageSlot) {
     return;
   }
 
-  const currentOfficeId = stageSlot.dataset.officeId || "";
-  if (!currentOfficeId) {
-    setInnerHtmlIfChanged(stageSlot, renderOfficeStage(officeId));
-    stageSlot.dataset.officeId = officeId;
+  const nextSignature = getOfficeStageSignature(state);
+  const currentSignature = stageSlot.dataset.stageSignature || "";
+  if (!currentSignature) {
+    setInnerHtmlIfChanged(stageSlot, renderOfficeStage(state));
+    stageSlot.dataset.stageSignature = nextSignature;
     return;
   }
 
-  if (currentOfficeId === officeId) {
+  if (currentSignature === nextSignature) {
     return;
   }
 
@@ -308,8 +462,8 @@ function renderOfficeStageWithTransition(stageSlot, officeId) {
   stageSlot.classList.add("story-stage-slot-leave");
 
   storySceneTransitionPhaseTimer = window.setTimeout(() => {
-    setInnerHtmlIfChanged(stageSlot, renderOfficeStage(officeId));
-    stageSlot.dataset.officeId = officeId;
+    setInnerHtmlIfChanged(stageSlot, renderOfficeStage(state));
+    stageSlot.dataset.stageSignature = nextSignature;
     stageSlot.classList.remove("story-stage-slot-leave");
     void stageSlot.offsetWidth;
     stageSlot.classList.add("story-stage-slot-enter");
@@ -323,12 +477,58 @@ function renderOfficeStageWithTransition(stageSlot, officeId) {
   }, STORY_SCENE_TRANSITION_MS);
 }
 
+function getAppointedChief(state) {
+  const appointedChiefId = String(state.appointedChiefId || "").trim();
+  if (!appointedChiefId) {
+    return null;
+  }
+
+  const catalogMatch = (state.assetCatalog?.characters || []).find((candidate) => candidate.id === appointedChiefId);
+  if (catalogMatch) {
+    return catalogMatch;
+  }
+
+  return {
+    id: appointedChiefId,
+    display_name: appointedChiefId,
+    ui_label: appointedChiefId,
+    role_title: "CEO / Founder",
+  };
+}
+
+function resolveBoardDialogueSpeaker(state, selectedOffice, panelId) {
+  const appointedChief = getAppointedChief(state);
+  if (selectedOffice?.id === "dispatcher" && panelId !== "recruit" && appointedChief) {
+    return {
+      kind: "chief",
+      name: appointedChief.display_name || appointedChief.ui_label || appointedChief.id || "CEO",
+      role: appointedChief.role_title || "CEO / Founder",
+    };
+  }
+
+  return {
+    kind: "aniya",
+    name: RECRUITMENT_LEAD.name,
+    role: RECRUITMENT_LEAD.role,
+  };
+}
+
+function isOfficeStaffed(state, officeId) {
+  if (officeId === "dispatcher") {
+    return Boolean(getAppointedChief(state));
+  }
+
+  return STAFFED_OFFICE_IDS.has(officeId);
+}
+
 function renderOfficeNav(state) {
   refs.officeNavList.innerHTML = OFFICE_DIRECTORY.map((room) => {
     const activeClass = room.id === state.selectedOfficeId ? " office-nav-btn-active" : "";
     const isCoreOffice = OFFICE_TEAM.some((member) => member.id === room.id);
-    const badge = STAFFED_OFFICE_IDS.has(room.id)
-      ? room.morale
+    const badge = isOfficeStaffed(state, room.id)
+      ? room.id === "dispatcher"
+        ? "CEO已就任"
+        : room.morale
       : room.id === "dispatcher"
         ? "待招 CEO"
         : isCoreOffice
@@ -341,6 +541,14 @@ function renderOfficeNav(state) {
       </button>
     `;
   }).join("");
+}
+
+function renderPrimaryNav(state) {
+  refs.consoleLayout?.classList.toggle("console-layout-market", state.currentView === "market");
+  const navButtons = Array.from(refs.primaryNav?.closest(".studio-brand-row")?.querySelectorAll("[data-view]") || []);
+  navButtons.forEach((button) => {
+    button.classList.toggle("nav-btn-active", button.dataset.view === state.currentView);
+  });
 }
 
 function renderHud(state) {
@@ -379,8 +587,8 @@ function renderBoardView(state) {
   const stageSlot = refs.viewBoard.querySelector("[data-board-stage-slot]");
   const dialogueSlot = refs.viewBoard.querySelector("[data-board-dialogue-slot]");
 
-  if (stageSlot?.dataset.officeId !== state.selectedOfficeId) {
-    renderOfficeStageWithTransition(stageSlot, state.selectedOfficeId);
+  if (stageSlot?.dataset.stageSignature !== getOfficeStageSignature(state)) {
+    renderOfficeStageWithTransition(stageSlot, state);
   }
 
   renderStoryDialogue(state, dialogueSlot);
@@ -411,9 +619,10 @@ function getSelectedOffice(selectedOfficeId) {
 
 function resolveDialoguePanel(state) {
   const selectedRun = state.selectedRun;
-  const preferredPanel = state.openTaskPanelId || (selectedRun ? "mission" : "recruit");
+  const preferredPanel = state.openTaskPanelId || (selectedRun ? "mission" : "idle");
 
   const panels = {
+    idle: { label: "工作台", body: "" },
     mission: { label: "当前委托", body: "" },
     recruit: { label: "人员招募", body: "" },
     queue: { label: "任务列表", body: "" },
@@ -426,36 +635,795 @@ function resolveDialoguePanel(state) {
     rooms: { label: "房间切换", body: "" },
   };
 
-  return panels[preferredPanel] ? { id: preferredPanel, ...panels[preferredPanel] } : { id: "recruit", ...panels.recruit };
+  return panels[preferredPanel] ? { id: preferredPanel, ...panels[preferredPanel] } : { id: "idle", ...panels.idle };
+}
+
+function getRecruitmentOpeningByOffice(officeId) {
+  return RECRUITMENT_OPENINGS.find((opening) => opening.id === officeId) || null;
+}
+
+function isRecruitmentFilled(statusText) {
+  const status = String(statusText || "").trim();
+  if (!status) {
+    return false;
+  }
+
+  return ["已入职", "已到岗", "已就位", "已招聘"].some((keyword) => status.includes(keyword));
+}
+
+function isEmptyOfficeForRecruitPrompt(state, selectedOffice) {
+  if (!selectedOffice) {
+    return false;
+  }
+
+  if (selectedOffice.type === "support") {
+    return true;
+  }
+
+  if (selectedOffice.id === "dispatcher") {
+    return !getAppointedChief(state);
+  }
+
+  const opening = getRecruitmentOpeningByOffice(selectedOffice.id);
+  if (!opening) {
+    return false;
+  }
+
+  return !isRecruitmentFilled(opening.status);
+}
+
+function shouldUseEmptyOfficeRecruitChoices(panelId) {
+  return !["rooms", "queue", "compose"].includes(panelId);
+}
+
+function getEmptyOfficeRecruitPrompt(selectedOffice) {
+  if (!selectedOffice) {
+    return "这里还空空的呢。我先陪你去招人，把团队慢慢补起来。";
+  }
+
+  if (selectedOffice.id === "dispatcher") {
+    return "总裁办还空着呀。先把 CEO 接进来，这家公司才算真的开张。";
+  }
+
+  if (selectedOffice.type === "support") {
+    return `${selectedOffice.label} 现在还没人常驻。先把团队补齐一点，这里就会慢慢热闹起来。`;
+  }
+
+  return `${selectedOffice.label} 还空着呢。我先陪你招来第一位同事，把这个位子补上。`;
+}
+
+function getRecruitCandidates(state) {
+  return state.assetCatalog?.characters || [];
+}
+
+function resolveRecruitCandidate(state) {
+  const candidates = getRecruitCandidates(state);
+  if (!candidates.length) {
+    return {
+      candidates,
+      candidate: null,
+      index: -1,
+    };
+  }
+
+  const preferredId = state.selectedRecruitCandidateId;
+  const selectedIndex = preferredId ? candidates.findIndex((candidate) => candidate.id === preferredId) : -1;
+  const nextIndex = selectedIndex >= 0 ? selectedIndex : 0;
+
+  return {
+    candidates,
+    candidate: candidates[nextIndex],
+    index: nextIndex,
+  };
+}
+
+function getRecruitCandidateStatus(candidate) {
+  if (!candidate?.has_role_card) {
+    return { label: "素材候选", tone: "muted" };
+  }
+
+  if (!candidate.role_card_valid) {
+    return { label: "角色卡异常", tone: "error" };
+  }
+
+  return { label: "角色卡已接入", tone: "success" };
+}
+
+function getOfficeDirectoryName(officeId) {
+  if (!officeId) {
+    return "未分配房间";
+  }
+
+  return OFFICE_DIRECTORY.find((room) => room.id === officeId)?.name || officeId;
+}
+
+function renderRecruitEmptyState(message, tone = "muted") {
+  return `
+    <div class="story-recruit-shell story-recruit-shell-empty" data-story-recruit-shell>
+      <div class="story-recruit-header">
+        <div>
+          <p class="story-recruit-kicker">Recruit Select</p>
+          <strong>招募候选</strong>
+        </div>
+      </div>
+      <div class="story-recruit-empty story-recruit-empty-${tone}">
+        ${escapeHtml(message)}
+      </div>
+    </div>
+  `;
+}
+
+function renderRecruitSelector(state, panelId) {
+  if (panelId !== "recruit") {
+    return "";
+  }
+
+  if (state.assetCatalogError) {
+    return renderRecruitEmptyState(`候选档案读取失败：${state.assetCatalogError}`, "error");
+  }
+
+  if (!state.assetCatalog) {
+    return renderRecruitEmptyState("正在整理候选档案...", "muted");
+  }
+
+  const { candidates, candidate, index } = resolveRecruitCandidate(state);
+  if (!candidate) {
+    return renderRecruitEmptyState("当前还没有可展示的候选资产。", "muted");
+  }
+
+  const status = getRecruitCandidateStatus(candidate);
+  const summary = candidate.summary || "这位候选人暂时还没有更多资料。";
+  const officeLabel = getOfficeDirectoryName(candidate.office_id);
+  const traits = (candidate.personality_traits || []).slice(0, 4);
+  const assetCount = Array.isArray(candidate.asset_files) ? candidate.asset_files.length : 0;
+  const showNav = candidates.length > 1;
+  const dotMarkup = candidates.map((entry, dotIndex) => {
+    const activeClass = dotIndex === index ? " story-recruit-dot-active" : "";
+    return `
+      <button
+        type="button"
+        class="story-recruit-dot${activeClass}"
+        data-recruit-candidate-id="${escapeHtml(entry.id)}"
+        aria-label="切换到 ${escapeHtml(entry.display_name || entry.id)}"
+      ></button>
+    `;
+  }).join("");
+  const traitMarkup = traits.length
+    ? traits.map((trait) => `<span class="story-recruit-chip">${escapeHtml(trait)}</span>`).join("")
+    : '<span class="story-recruit-chip">资料整理中</span>';
+
+  return `
+    <div class="story-recruit-shell" data-story-recruit-shell>
+      <div class="story-recruit-header">
+        <div>
+          <p class="story-recruit-kicker">Recruit Select</p>
+          <strong>招募候选</strong>
+        </div>
+        <span class="story-recruit-counter">${escapeHtml(`${index + 1} / ${candidates.length}`)}</span>
+      </div>
+
+      <div class="story-recruit-selector">
+        <button
+          type="button"
+          class="story-recruit-nav story-recruit-nav-prev"
+          data-recruit-nav="prev"
+          aria-label="上一个候选人"
+          ${showNav ? "" : "disabled"}
+        >
+          &lt;
+        </button>
+
+        <div class="story-recruit-stage" data-story-recruit-stage>
+          <div class="story-recruit-portrait-frame">
+            ${candidate.preview_url
+              ? `<img src="${escapeHtml(candidate.preview_url)}" alt="${escapeHtml(candidate.display_name || candidate.id)}" class="story-recruit-portrait" />`
+              : '<div class="story-recruit-portrait story-recruit-portrait-empty">NO PREVIEW</div>'}
+          </div>
+
+          <div class="story-recruit-stage-copy">
+            <p class="story-recruit-stage-kicker">Candidate</p>
+            <strong>${escapeHtml(candidate.display_name || candidate.id)}</strong>
+            <span>${escapeHtml(candidate.role_title || "未定义角色")}</span>
+            <span class="story-recruit-status story-recruit-status-${escapeHtml(status.tone)}">${escapeHtml(status.label)}</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="story-recruit-nav story-recruit-nav-next"
+          data-recruit-nav="next"
+          aria-label="下一个候选人"
+          ${showNav ? "" : "disabled"}
+        >
+          &gt;
+        </button>
+      </div>
+
+      <div class="story-recruit-pagination">
+        ${dotMarkup}
+      </div>
+
+      <div class="story-recruit-detail">
+        <div class="story-recruit-detail-scroll" data-pixel-scroll>
+          <p class="story-recruit-summary">${escapeHtml(summary)}</p>
+
+          <div class="story-recruit-chip-row">
+            ${traitMarkup}
+          </div>
+
+          <div class="story-recruit-meta">
+            <span>房间 ${escapeHtml(officeLabel)}</span>
+            <span>资产 ${escapeHtml(String(assetCount))}</span>
+            <span>${escapeHtml(candidate.ui_label || candidate.display_name || candidate.id)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getRecruitDialogueCopy(state, selectedOffice) {
+  const { candidates, candidate } = resolveRecruitCandidate(state);
+  const count = candidates.length;
+  const candidateName = candidate?.display_name || candidate?.id || "这位候选人";
+  const appointedChief = getAppointedChief(state);
+
+  if (!count) {
+    return selectedOffice.id === "dispatcher"
+      ? "我刚去翻了一圈档案，不过眼下还没有能摆上来的 CEO 候选。你先让我再找找。"
+      : `我先去替 ${selectedOffice.label} 翻候选档案，不过现在还没有整理好的名单。`;
+  }
+
+  if (state.selectedRun) {
+    return `这边委托继续跑着，我先把 ${count} 位候选人找来了。现在轮到 ${candidateName}，你慢慢看，我在旁边继续记。`;
+  }
+
+  if (selectedOffice.id === "dispatcher") {
+    if (appointedChief?.id === candidate?.id) {
+      return `${candidateName} 现在先按 CEO 记下来了。你要是还想换人，我也可以陪你继续挑。`;
+    }
+
+    if (appointedChief) {
+      return `总裁办现在先由 ${appointedChief.display_name || appointedChief.id} 顶着。你要是改主意了，再挑一位我也替你记。`;
+    }
+
+    return `我先把 ${count} 位 CEO 候选请过来了。现在看到的是 ${candidateName}，你先挑一圈，我替你记着。`;
+  }
+
+  return `这间要补人手的话，我先把 ${count} 位候选人翻出来了。现在轮到 ${candidateName}，你先看看合不合适。`;
+}
+
+function createPanelChoice(label, panelId) {
+  return { kind: "panel", label, panelId };
+}
+
+function createOfficeChoice(label, officeId) {
+  return { kind: "office", label, officeId };
+}
+
+function createJobChoice(label, jobId) {
+  return { kind: "job", label, jobId };
+}
+
+function createActionChoice(label, actionId) {
+  return { kind: "action", label, actionId };
+}
+
+function createRecruitNavChoice(label, direction) {
+  return { kind: "recruit-nav", label, direction };
+}
+
+function getDialogueChoiceAttrs(choice) {
+  if (choice.kind === "panel") {
+    return `data-task-panel-id="${escapeHtml(choice.panelId)}"`;
+  }
+
+  if (choice.kind === "office") {
+    return `data-office-id="${escapeHtml(choice.officeId)}"`;
+  }
+
+  if (choice.kind === "job") {
+    return `data-job-id="${escapeHtml(choice.jobId)}"`;
+  }
+
+  if (choice.kind === "action") {
+    return `data-action="${escapeHtml(choice.actionId)}"`;
+  }
+
+  if (choice.kind === "recruit-nav") {
+    return `data-recruit-nav="${escapeHtml(choice.direction)}"`;
+  }
+
+  return "";
+}
+
+function isDialogueChoiceActive(choice, state, panelId) {
+  if (choice.kind === "panel") {
+    return choice.panelId === panelId;
+  }
+
+  if (choice.kind === "office") {
+    return choice.officeId === state.selectedOfficeId;
+  }
+
+  return false;
+}
+
+function renderDialogueChoiceButtons(state, panelId, choices) {
+  return choices
+    .map((choice) => {
+      const activeClass = isDialogueChoiceActive(choice, state, panelId) ? " story-choice-btn-active" : "";
+      const attrs = getDialogueChoiceAttrs(choice);
+      return `<button type="button" class="story-choice-btn${activeClass}" ${attrs}>${escapeHtml(choice.label)}</button>`;
+    })
+    .join("");
+}
+
+function getDefaultBoardReturnPanelId(state) {
+  return state.selectedRun ? "mission" : "idle";
+}
+
+function buildRecruitDialogueChoices(state, selectedOffice) {
+  const { candidates } = resolveRecruitCandidate(state);
+  const choices = [];
+
+  if (candidates.length > 1) {
+    choices.push(createRecruitNavChoice("上一位候选", "prev"));
+    choices.push(createRecruitNavChoice("下一位候选", "next"));
+  }
+
+  if (selectedOffice.id === "dispatcher" && candidates.length) {
+    choices.push(createActionChoice("就是他了", "appoint-dispatcher-chief"));
+  } else if (state.selectedRun) {
+    choices.push(createPanelChoice("听你汇报", "mission"));
+  } else {
+    choices.push(createPanelChoice("回到工作台", "idle"));
+  }
+
+  choices.push(createPanelChoice("换个房间", "rooms"));
+
+  return choices;
+}
+
+function getBoardEventBundle(state) {
+  return state.assetCatalog?.events?.board_core || null;
+}
+
+function getBoardOfficeGroup(selectedOffice) {
+  return selectedOffice.type === "support" ? "support" : "core";
+}
+
+function buildBoardEventContext(state, selectedOffice, panelId) {
+  const { candidates, candidate } = resolveRecruitCandidate(state);
+  const appointedChief = getAppointedChief(state);
+
+  return {
+    panel_id: panelId,
+    selected_office_id: selectedOffice.id,
+    office_group: getBoardOfficeGroup(selectedOffice),
+    office_empty: isEmptyOfficeForRecruitPrompt(state, selectedOffice),
+    appointed_chief: Boolean(appointedChief),
+    has_selected_run: Boolean(state.selectedRun),
+    selected_candidate_id: candidate?.id || "",
+    candidate_count: candidates.length,
+    office_label: selectedOffice.label,
+    candidate_name: candidate?.display_name || candidate?.ui_label || candidate?.id || "这位候选人",
+    appointed_chief_name: appointedChief?.display_name || appointedChief?.ui_label || appointedChief?.id || "CEO",
+  };
+}
+
+function matchesBoardEventRule(ruleValue, actualValue) {
+  if (ruleValue === undefined || ruleValue === "any") {
+    return true;
+  }
+  return ruleValue === actualValue;
+}
+
+function matchesBoardEvent(eventDefinition, context) {
+  const match = eventDefinition.match || {};
+  return matchesBoardEventRule(match.panel_id, context.panel_id)
+    && matchesBoardEventRule(match.office_id, context.selected_office_id)
+    && matchesBoardEventRule(match.office_group, context.office_group)
+    && matchesBoardEventRule(match.appointed_chief, context.appointed_chief)
+    && matchesBoardEventRule(match.office_empty, context.office_empty)
+    && matchesBoardEventRule(match.has_selected_run, context.has_selected_run);
+}
+
+function interpolateBoardEventText(template, context) {
+  return String(template || "").replace(/\{(office_label|candidate_name|candidate_count|appointed_chief_name)\}/g, (_, key) => {
+    const value = context[key];
+    return value === undefined || value === null ? "" : String(value);
+  });
+}
+
+function resolveBoardEventSpeaker(state, speakerDefinition) {
+  if (!speakerDefinition || speakerDefinition.type === "lead") {
+    return {
+      kind: "lead",
+      name: RECRUITMENT_LEAD.name,
+      role: RECRUITMENT_LEAD.role,
+    };
+  }
+
+  const characterId = String(speakerDefinition.character_id || "").trim();
+  if (characterId === "appointed_chief") {
+    const appointedChief = getAppointedChief(state);
+    if (appointedChief) {
+      return {
+        kind: "character",
+        name: appointedChief.display_name || appointedChief.ui_label || appointedChief.id || speakerDefinition.fallback_name || "CEO",
+        role: appointedChief.role_title || "CEO / Founder",
+      };
+    }
+  }
+
+  const matchedCharacter = (state.assetCatalog?.characters || []).find((candidate) => candidate.id === characterId);
+  if (matchedCharacter) {
+    return {
+      kind: "character",
+      name: matchedCharacter.display_name || matchedCharacter.ui_label || matchedCharacter.id,
+      role: matchedCharacter.role_title || "",
+    };
+  }
+
+  return {
+    kind: "character",
+    name: speakerDefinition.fallback_name || characterId || RECRUITMENT_LEAD.name,
+    role: "",
+  };
+}
+
+function resolveBoardEventChoices(eventDefinition, context) {
+  return (eventDefinition.buttons || [])
+    .map((button) => {
+      if (button.kind === "recruit_nav" && context.candidate_count <= 1) {
+        return null;
+      }
+
+      if (button.kind === "panel") {
+        return createPanelChoice(button.label, button.target);
+      }
+
+      if (button.kind === "action") {
+        return createActionChoice(button.label, button.target);
+      }
+
+      if (button.kind === "office") {
+        return createOfficeChoice(button.label, button.target);
+      }
+
+      if (button.kind === "recruit_nav") {
+        return createRecruitNavChoice(button.label, button.target);
+      }
+
+      return null;
+    })
+    .filter(Boolean);
+}
+
+function resolveBoardEvent(state, selectedOffice, panelId) {
+  const bundle = getBoardEventBundle(state);
+  if (!bundle) {
+    return null;
+  }
+
+  const context = buildBoardEventContext(state, selectedOffice, panelId);
+  if (panelId === "recruit" && context.candidate_count <= 0) {
+    return null;
+  }
+
+  const matchedEvent = (bundle.events || []).find((eventDefinition) => matchesBoardEvent(eventDefinition, context));
+  if (!matchedEvent) {
+    console.warn(`[board-events] No event matched panel=${panelId} office=${selectedOffice.id}`);
+    return null;
+  }
+
+  return {
+    id: matchedEvent.id,
+    text: interpolateBoardEventText(matchedEvent.text, context),
+    choices: resolveBoardEventChoices(matchedEvent, context),
+    speaker: resolveBoardEventSpeaker(state, matchedEvent.speaker),
+  };
+}
+
+function buildDialogueStateModel(state, selectedOffice, panelId) {
+  const selectedRun = state.selectedRun;
+  const officeLabel = selectedOffice.label;
+  const isCoreOffice = OFFICE_TEAM.some((member) => member.id === selectedOffice.id);
+  const isEmptyOffice = isEmptyOfficeForRecruitPrompt(state, selectedOffice);
+  const appointedChief = getAppointedChief(state);
+  const dialogueSpeaker = resolveBoardDialogueSpeaker(state, selectedOffice, panelId);
+  const isChiefSpeaker = dialogueSpeaker.kind === "chief";
+  const latestEvents = (selectedRun?.events || []).slice(-2);
+  const reportExcerpt = compactText((selectedRun?.result?.report_markdown || "").replace(/\s+/g, " "), 100);
+  const defaultReturnPanelId = getDefaultBoardReturnPanelId(state);
+
+  if (panelId === "idle" || panelId === "recruit" || panelId === "rooms") {
+    const boardEvent = resolveBoardEvent(state, selectedOffice, panelId);
+    if (boardEvent) {
+      return boardEvent;
+    }
+  }
+
+  if (panelId === "rooms") {
+    return {
+      id: "rooms",
+      text: isChiefSpeaker
+        ? "你想换地方的话，点下面的房间名就行。我带你过去看。"
+        : `先看看 ${officeLabel} 吧。想换地方的话，点下面的房间名就好。`,
+      choices: [
+        ...OFFICE_DIRECTORY.map((room) => createOfficeChoice(room.name, room.id)),
+        createPanelChoice(selectedRun ? "回到汇报" : "回到工作台", defaultReturnPanelId),
+      ],
+    };
+  }
+
+  if (panelId === "queue") {
+    const runChoices = state.runs.slice(0, 5).map((run) => createJobChoice(compactText(run.topic || run.job_id, 14), run.job_id));
+    return {
+      id: selectedRun ? "queue-active" : "queue-idle",
+      text: state.runs.length
+        ? isChiefSpeaker
+          ? `手里现在有 ${state.runs.length} 单。你点下面的名字，我带你切过去看。`
+          : `手里现在有 ${state.runs.length} 单呢。你点下面的名字，我就带你切过去看。`
+        : isChiefSpeaker
+          ? "现在还没有委托。你要开第一单的话，我这边随时接。"
+          : "现在还没有委托。你想的话，我可以陪你先开第一单。",
+      choices: [
+        ...runChoices,
+        createPanelChoice(selectedRun ? "回到汇报" : "回到工作台", defaultReturnPanelId),
+      ],
+    };
+  }
+
+  if (panelId === "compose") {
+    return {
+      id: selectedRun ? "compose-active" : "compose-idle",
+      text: selectedRun
+        ? isChiefSpeaker
+          ? "要再开一单也行。你把主题和目标写给我，我来接这份需求。"
+          : "想再开一单也可以。你把主题和目标写给我，我来帮你挂出去。"
+        : isChiefSpeaker
+          ? "你想做什么就写在下面吧。我先接住，再把它立成一单新委托。"
+          : "想做什么就写在下面吧。我先帮你接住，再把它挂成一单新委托。",
+      choices: [
+        createPanelChoice("先不发", defaultReturnPanelId),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
+  if (panelId === "recruit") {
+    return {
+      id: selectedOffice.id === "dispatcher" ? "recruit-dispatcher" : `recruit-${selectedOffice.id}`,
+      text: getRecruitDialogueCopy(state, selectedOffice),
+      choices: buildRecruitDialogueChoices(state, selectedOffice),
+    };
+  }
+
+  if (panelId !== "recruit" && isEmptyOffice && shouldUseEmptyOfficeRecruitChoices(panelId)) {
+    const recruitChoice = selectedOffice.id === "dispatcher"
+      ? createActionChoice("先招 CEO", "open-recruit-ceo")
+      : createPanelChoice(selectedOffice.type === "support" ? "先补团队" : "给这间招人", "recruit");
+
+    return {
+      id: selectedOffice.id === "dispatcher"
+        ? "idle-empty-dispatcher"
+        : selectedOffice.type === "support"
+          ? `idle-empty-support-${selectedOffice.id}`
+          : `idle-empty-office-${selectedOffice.id}`,
+      text: getEmptyOfficeRecruitPrompt(selectedOffice),
+      choices: [
+        recruitChoice,
+        createPanelChoice("看招募", "recruit"),
+        createPanelChoice("看其他房间", "rooms"),
+      ],
+    };
+  }
+
+  if (!selectedRun) {
+    if (selectedOffice.id === "dispatcher") {
+      if (appointedChief) {
+        const chiefName = appointedChief.display_name || appointedChief.id;
+        return {
+          id: "idle-chief-appointed",
+          text: `我是 ${chiefName}。总裁办这边我先接住了。接下来你想发第一单，还是先继续看团队安排？`,
+          choices: [
+            createPanelChoice("发布委托", "compose"),
+            createPanelChoice("看招募", "recruit"),
+            createPanelChoice("换个房间", "rooms"),
+          ],
+        };
+      }
+
+      return {
+        id: "idle-no-run-dispatcher",
+        text: "总裁办还空着，我先替你物色 CEO。等他入职了，这家公司就算真的开张啦。",
+        choices: [
+          createActionChoice("先招 CEO", "open-recruit-ceo"),
+          createPanelChoice("看招募", "recruit"),
+          createPanelChoice("发布委托", "compose"),
+          createPanelChoice("换个房间", "rooms"),
+        ],
+      };
+    }
+
+    if (isCoreOffice) {
+      if (appointedChief) {
+        return {
+          id: `idle-no-run-core-appointed-${selectedOffice.id}`,
+          text: `${officeLabel} 现在还空着，不过 CEO 已经到位啦。你点一下，我就继续陪你把这里的人补上。`,
+          choices: [
+            createPanelChoice("给这间招人", "recruit"),
+            createPanelChoice("发布委托", "compose"),
+            createPanelChoice("换个房间", "rooms"),
+          ],
+        };
+      }
+
+      return {
+        id: `idle-no-run-core-${selectedOffice.id}`,
+        text: `${officeLabel} 现在还没人。等 CEO 到位，我就替你把这间的第一位同事招进来。`,
+        choices: [
+          createActionChoice("先招 CEO", "open-recruit-ceo"),
+          createPanelChoice("看招募", "recruit"),
+          createPanelChoice("发布委托", "compose"),
+          createPanelChoice("换个房间", "rooms"),
+        ],
+      };
+    }
+
+    if (appointedChief) {
+      return {
+        id: `idle-no-run-support-appointed-${selectedOffice.id}`,
+        text: `${officeLabel} 先空着也没关系。CEO 已经在位了，后面我再陪你慢慢把这些房间补齐。`,
+        choices: [
+          createPanelChoice("看招募", "recruit"),
+          createPanelChoice("发布委托", "compose"),
+          createPanelChoice("换个房间", "rooms"),
+        ],
+      };
+    }
+
+    return {
+      id: `idle-no-run-support-${selectedOffice.id}`,
+      text: `${officeLabel} 先空着也没关系。我会一边盯 CEO，一边陪你把这些房间慢慢填满。`,
+      choices: [
+        createActionChoice("先招 CEO", "open-recruit-ceo"),
+        createPanelChoice("看招募", "recruit"),
+        createPanelChoice("发布委托", "compose"),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
+  const activeAgent = selectedRun.status?.current_agent;
+  const activeMember = OFFICE_TEAM.find((member) => member.id === activeAgent);
+  const progress = selectedRun.status?.progress || 0;
+  const statusPanelChoice = createPanelChoice(
+    selectedRun.status?.status === "done" ? "看报告" : "看日志",
+    selectedRun.status?.status === "done" ? "report" : "feed",
+  );
+
+  if (panelId === "mission") {
+    return {
+      id: "mission",
+      text: activeMember
+        ? isChiefSpeaker
+          ? `《${selectedRun.request?.topic || selectedRun.status?.job_id}》这单我在总裁办盯着。当前大概 ${progress}% ，现在主要由 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
+          : `这单叫《${selectedRun.request?.topic || selectedRun.status?.job_id}》。现在大概 ${progress}% ，主要是 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
+        : isChiefSpeaker
+          ? "这单我先看着。进度一有变化，我会直接告诉你。"
+          : "这单我还在盯着呢。进度一有变化，我就先告诉你。",
+      choices: [
+        createPanelChoice("听你汇报", "mission"),
+        createPanelChoice("看最近委托", "queue"),
+        statusPanelChoice,
+        createPanelChoice("再开一单", "compose"),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
+  if (panelId === "report") {
+    return {
+      id: "report",
+      text: reportExcerpt
+        ? isChiefSpeaker
+          ? `这单已经出结果了。我先把重点给你过一遍：${reportExcerpt}`
+          : `这单已经出结果啦。我先轻轻念给你听重点：${reportExcerpt}`
+        : isChiefSpeaker
+          ? "这单已经出结果了，不过报告摘要还没整理完。"
+          : "这单已经出结果啦，不过报告还没整理成能直接念的摘要。",
+      choices: [
+        createPanelChoice("听你汇报", "mission"),
+        createPanelChoice("看最近委托", "queue"),
+        createPanelChoice("看报告", "report"),
+        createPanelChoice("再开一单", "compose"),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
+  if (panelId === "feed") {
+    return {
+      id: "feed",
+      text: latestEvents.length
+        ? isChiefSpeaker
+          ? `我刚看过现场记录。最近两条是：${latestEvents.map((event) => `${event.agent} 说“${compactText(event.message, 24)}”`).join("；")}。`
+          : `最近两条动静是：${latestEvents.map((event) => `${event.agent} 说“${compactText(event.message, 24)}”`).join("；")}。我还在旁边盯着。`
+        : isChiefSpeaker
+          ? "现场记录我也在看，不过这单暂时还没有新的更新。"
+          : "过程这边我也帮你盯着，不过这单暂时还没有新的现场记录。",
+      choices: [
+        createPanelChoice("听你汇报", "mission"),
+        createPanelChoice("看最近委托", "queue"),
+        createPanelChoice("看日志", "feed"),
+        createPanelChoice("再开一单", "compose"),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
+  return {
+    id: "active-default",
+    text: isChiefSpeaker
+      ? `${officeLabel} 这边我先看着。你想先推进哪一步，直接点给我。`
+      : `${officeLabel} 这边我会继续盯着。你想看下一步什么，点给我就好。`,
+    choices: [
+      createPanelChoice("听你汇报", "mission"),
+      createPanelChoice("看最近委托", "queue"),
+      statusPanelChoice,
+      createPanelChoice("再开一单", "compose"),
+      createPanelChoice("换个房间", "rooms"),
+    ],
+  };
 }
 
 function buildStoryDialogueModel(state) {
   const dialoguePanel = resolveDialoguePanel(state);
-  const dialogueText = getDialogueText(state, getSelectedOffice(state.selectedOfficeId), dialoguePanel.id);
+  const selectedOffice = getSelectedOffice(state.selectedOfficeId);
+  const dialogueState = buildDialogueStateModel(state, selectedOffice, dialoguePanel.id);
+  const dialogueSpeaker = dialogueState.speaker || resolveBoardDialogueSpeaker(state, selectedOffice, dialoguePanel.id);
 
   return {
     panelId: dialoguePanel.id,
-    text: dialogueText,
+    stateId: dialogueState.id,
+    speakerName: dialogueSpeaker.name,
+    text: dialogueState.text,
     body: dialoguePanel.body || "",
-    choices: renderDialogueChoices(state, dialoguePanel.id),
+    choices: renderDialogueChoiceButtons(state, dialoguePanel.id, dialogueState.choices || []),
   };
 }
 
-function buildStoryDialogueAnimationKey(state, panelId) {
-  return [state.selectedOfficeId, panelId, state.selectedJobId || "none"].join("::");
+function buildStoryDialogueAnimationKey(state, model) {
+  return [
+    state.selectedOfficeId,
+    model.panelId,
+    model.stateId || "default",
+    model.speakerName || "speaker",
+    state.selectedJobId || "none",
+    state.selectedRecruitCandidateId || "none",
+  ].join("::");
 }
 
 function renderStoryDialogue(state, dialogueSlot) {
+  ensureStoryRecruitLayoutResizeHook();
   const model = buildStoryDialogueModel(state);
-  const { shell, textNode, bodyNode, choicesNode } = ensureStoryDialogueShell(dialogueSlot);
-  if (!shell || !textNode || !bodyNode || !choicesNode) {
+  const { shell, recruitNode, nameplateNode, textNode, bodyNode, choicesNode } = ensureStoryDialogueShell(dialogueSlot);
+  if (!shell || !recruitNode || !nameplateNode || !textNode || !bodyNode || !choicesNode) {
     return;
   }
 
+  if (nameplateNode.textContent !== model.speakerName) {
+    nameplateNode.textContent = model.speakerName;
+  }
+  setInnerHtmlIfChanged(recruitNode, renderRecruitSelector(state, model.panelId));
   setInnerHtmlIfChanged(bodyNode, model.body);
   setInnerHtmlIfChanged(choicesNode, model.choices);
+  scheduleStoryRecruitLayoutSync();
 
-  const nextAnimationKey = buildStoryDialogueAnimationKey(state, model.panelId);
+  const nextAnimationKey = buildStoryDialogueAnimationKey(state, model);
   const previousAnimationKey = shell.dataset.dialogueAnimationKey || "";
   const previousText = shell.dataset.dialogueText || "";
 
@@ -479,145 +1447,41 @@ function renderStoryDialogue(state, dialogueSlot) {
   }
 }
 
-function renderDialogueChoices(state, panelId) {
-  const selectedRun = state.selectedRun;
-  if (panelId === "rooms") {
-    return [
-      ...OFFICE_DIRECTORY.map((room) => ({
-        label: room.name,
-        attrs: `data-office-id="${room.id}"`,
-      })),
-      {
-        label: selectedRun ? "回到汇报" : "回到招募",
-        attrs: `data-task-panel-id="${selectedRun ? "mission" : "recruit"}"`,
-      },
-    ]
-      .map((choice) => {
-        const activeClass = choice.attrs.includes(`"${state.selectedOfficeId}"`) ? " story-choice-btn-active" : "";
-        return `<button type="button" class="story-choice-btn${activeClass}" ${choice.attrs}>${escapeHtml(choice.label)}</button>`;
-      })
-      .join("");
+function resolveOfficeStageCharacter(state, selectedOfficeId) {
+  if (selectedOfficeId !== "dispatcher") {
+    return {
+      src: CHARACTER_ASSET_SRC.aniyaStand,
+      alt: "看板娘阿尼亚",
+    };
   }
 
-  if (panelId === "queue") {
-    const runChoices = state.runs.slice(0, 5).map((run) => ({
-      label: compactText(run.topic || run.job_id, 14),
-      attrs: `data-job-id="${run.job_id}"`,
-    }));
-    const choices = [
-      ...runChoices,
-      {
-        label: selectedRun ? "回到汇报" : "回去",
-        attrs: `data-task-panel-id="${selectedRun ? "mission" : "recruit"}"`,
-      },
-    ];
-    return choices
-      .map((choice) => `<button type="button" class="story-choice-btn" ${choice.attrs}>${escapeHtml(choice.label)}</button>`)
-      .join("");
+  const appointedChief = getAppointedChief(state);
+  if (!appointedChief) {
+    return {
+      src: CHARACTER_ASSET_SRC.aniyaStand,
+      alt: "看板娘阿尼亚",
+    };
   }
 
-  if (panelId === "compose") {
-    const fallbackPanel = selectedRun ? "mission" : "recruit";
-    return `
-      <button type="button" class="story-choice-btn" data-task-panel-id="${fallbackPanel}">先不发</button>
-      <button type="button" class="story-choice-btn" data-task-panel-id="rooms">换个房间</button>
-    `;
-  }
+  const knownCharacterSrc = {
+    aniya: CHARACTER_ASSET_SRC.aniyaStand,
+    conan: CHARACTER_ASSET_SRC.conanStand,
+  };
+  const chiefSrc = appointedChief.preview_url || knownCharacterSrc[appointedChief.id] || CHARACTER_ASSET_SRC.aniyaStand;
+  const chiefName = appointedChief.display_name || appointedChief.ui_label || appointedChief.id || "CEO";
+  const chiefRole = appointedChief.role_title || "CEO / Founder";
 
-  const choices = [];
-
-  if (!selectedRun) {
-    choices.push({ label: "先招 CEO", attrs: 'data-action="open-recruit-ceo"' });
-    choices.push({ label: "看招募", attrs: 'data-task-panel-id="recruit"' });
-    choices.push({ label: "发布委托", attrs: 'data-task-panel-id="compose"' });
-    choices.push({ label: "换个房间", attrs: 'data-task-panel-id="rooms"' });
-  } else {
-    choices.push({ label: "听你汇报", attrs: 'data-task-panel-id="mission"' });
-    choices.push({ label: "看最近委托", attrs: 'data-task-panel-id="queue"' });
-    choices.push({
-      label: selectedRun.status?.status === "done" ? "看报告" : "看日志",
-      attrs: selectedRun.status?.status === "done" ? 'data-task-panel-id="report"' : 'data-task-panel-id="feed"',
-    });
-    choices.push({ label: "再开一单", attrs: 'data-task-panel-id="compose"' });
-    choices.push({ label: "换个房间", attrs: 'data-task-panel-id="rooms"' });
-  }
-
-  return choices
-    .map((choice) => {
-      const activeClass = choice.attrs.includes(`"${panelId}"`) ? " story-choice-btn-active" : "";
-      return `<button type="button" class="story-choice-btn${activeClass}" ${choice.attrs}>${escapeHtml(choice.label)}</button>`;
-    })
-    .join("");
+  return {
+    src: chiefSrc,
+    alt: `${chiefName}，${chiefRole}`,
+  };
 }
 
-function getDialogueText(state, selectedOffice, panelId) {
-  const selectedRun = state.selectedRun;
-  const officeLabel = selectedOffice.label;
-  const isCoreOffice = OFFICE_TEAM.some((member) => member.id === selectedOffice.id);
-  const latestEvents = (selectedRun?.events || []).slice(-2);
-  const reportExcerpt = compactText((selectedRun?.result?.report_markdown || "").replace(/\s+/g, " "), 100);
-
-  if (!selectedRun) {
-    if (panelId === "compose") {
-      return "老板，把这次想做的事情写在下面就行。先简单一点，我会把它记成工作室的第一批委托。";
-    }
-    if (panelId === "recruit") {
-      return "现在整间工作室都还是空的，我先替你盯 CEO。总裁办坐稳之后，别的岗位我再一间一间帮你补。";
-    }
-    if (panelId === "queue") {
-      return state.runs.length ? `现在手里一共有 ${state.runs.length} 单。你点下面的名字，我就切过去给你讲。` : "现在还没有委托。你想的话，可以直接发第一单。";
-    }
-    if (panelId === "rooms") {
-      return `现在先带你看看 ${officeLabel}。你想换地方的话，点下面的房间名就行。`;
-    }
-    if (selectedOffice.id === "dispatcher") {
-      return "总裁办现在还是空着的。我先替你物色 CEO，等他入职了，这家公司才算真正开张。";
-    }
-    if (isCoreOffice) {
-      return `${officeLabel} 现在还没有人。等 CEO 到位之后，我就会开始替你招这个房间的第一位员工。`;
-    }
-    return `${officeLabel} 先空着没关系，我会一边替你招 CEO，一边帮你把这些房间慢慢填满。`;
-  }
-
-  const activeAgent = selectedRun.status?.current_agent;
-  const activeMember = OFFICE_TEAM.find((member) => member.id === activeAgent);
-  const progress = selectedRun.status?.progress || 0;
-
-  if (panelId === "mission") {
-    return activeMember
-      ? `老板，这单叫《${selectedRun.request?.topic || selectedRun.status?.job_id}》。现在进度大概 ${progress}% ，主要是 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
-      : `老板，这单叫《${selectedRun.request?.topic || selectedRun.status?.job_id}》。我还在继续盯进度。`;
-  }
-  if (panelId === "queue") {
-    return "最近的委托都在这里。你点名字，我就切过去给你讲那一单。";
-  }
-  if (panelId === "compose") {
-    return "要开新单也行。你把主题和目标写给我，我会直接替你挂出去。";
-  }
-  if (panelId === "recruit") {
-    return "委托在跑也不耽误招人。我先把空缺岗位挂着，等你点头就继续把团队补齐。";
-  }
-  if (panelId === "report") {
-    return reportExcerpt
-      ? `这单已经出结果了。我先念给你听重点摘要：${reportExcerpt}`
-      : "这单已经出结果了，不过报告还没整理出可念的摘要。";
-  }
-  if (panelId === "feed") {
-    if (latestEvents.length) {
-      return `最近两条动静是：${latestEvents.map((event) => `${event.agent} 说“${compactText(event.message, 24)}”`).join("；")}。`;
-    }
-    return "你要看过程也行，不过这单暂时还没有新的现场记录。";
-  }
-  if (panelId === "rooms") {
-    return `现在你在 ${officeLabel}。想换房间的话，直接点下面的名字，我马上带你过去。`;
-  }
-
-  return `${officeLabel} 这边我会继续盯着，老板只要选下一步想看的内容就行。`;
-}
-
-function renderOfficeStage(selectedOfficeId) {
+function renderOfficeStage(state) {
+  const selectedOfficeId = state.selectedOfficeId;
   const selectedOffice = getSelectedOffice(selectedOfficeId);
   const sceneSrc = OFFICE_SCENE_SRC[selectedOfficeId] || OFFICE_SCENE_SRC.dispatcher;
+  const stageCharacter = resolveOfficeStageCharacter(state, selectedOfficeId);
 
   return `
     <div class="story-scene-shell">
@@ -628,7 +1492,7 @@ function renderOfficeStage(selectedOfficeId) {
           <div class="story-room-label">${escapeHtml(selectedOffice.label)}</div>
         </div>
       </div>
-      <img src="${CHARACTER_ASSET_SRC.aniyaStand}" alt="看板娘阿尼亚" class="story-scene-character" />
+      <img src="${escapeHtml(stageCharacter.src)}" alt="${escapeHtml(stageCharacter.alt)}" class="story-scene-character" />
     </div>
   `;
 }
@@ -1048,6 +1912,626 @@ function renderArtifactsView(state) {
   `;
 }
 
+function renderMarketSummary(definitions) {
+  return `
+    <div class="market-stat-grid">
+      ${definitions.map((definition) => {
+        const targetId = definition.entries[0]?.id || "";
+        const disabledAttr = targetId ? "" : " disabled";
+        const dataAttrs = targetId
+          ? ` data-market-kind="${escapeHtml(definition.kind)}" data-market-id="${escapeHtml(targetId)}"`
+          : ` data-market-kind="${escapeHtml(definition.kind)}"`;
+
+        return `
+          <button type="button" class="market-stat-card market-stat-card-button"${dataAttrs}${disabledAttr}>
+            <span>${escapeHtml(definition.title)}</span>
+            <strong>${escapeHtml(String(definition.entries.length))}</strong>
+          </button>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderMarketRegistryItem(kind, entry) {
+  let title = "";
+  let meta = "";
+  let badge = "";
+
+  if (kind === "character") {
+    title = entry.display_name;
+    meta = `${entry.role_title || "未定义角色"} / ${entry.office_id || "未分配房间"}`;
+    badge = entry.has_role_card ? (entry.role_card_valid ? "ROLE CARD" : "CARD ERROR") : "DIR ONLY";
+  } else if (kind === "role") {
+    title = entry.display_name;
+    meta = `${entry.role_title || "未定义岗位"} / ${entry.department || "未分配部门"}`;
+    badge = entry.role_card_valid ? "PROMPT ROLE" : "CARD ERROR";
+  } else {
+    title = entry.label;
+    meta = entry.path;
+    badge = "ROOM";
+  }
+
+  return `
+    <button
+      type="button"
+      class="market-registry-item"
+      data-market-kind="${escapeHtml(kind)}"
+      data-market-id="${escapeHtml(entry.id)}"
+    >
+      <span class="market-registry-item-head">
+        <span class="market-registry-title">${escapeHtml(title)}</span>
+        <span class="market-registry-badge">${escapeHtml(badge)}</span>
+      </span>
+      <span class="market-registry-meta">${escapeHtml(meta)}</span>
+    </button>
+  `;
+}
+
+function getMarketRegistryEntries(catalog, kind) {
+  if (kind === "character") {
+    return catalog.characters || [];
+  }
+
+  if (kind === "role") {
+    return catalog.roles || [];
+  }
+
+  return catalog.rooms || [];
+}
+
+function getMarketRegistryDefinition(catalog, kind) {
+  if (kind === "character") {
+    return {
+      kind,
+      title: "角色",
+      emptyText: "当前没有角色目录。",
+      entries: getMarketRegistryEntries(catalog, kind),
+    };
+  }
+
+  if (kind === "role") {
+    return {
+      kind,
+      title: "职位",
+      emptyText: "当前没有职位卡。",
+      entries: getMarketRegistryEntries(catalog, kind),
+    };
+  }
+
+  return {
+    kind,
+    title: "场景",
+    emptyText: "当前没有场景资源。",
+    entries: getMarketRegistryEntries(catalog, kind),
+  };
+}
+
+function resolveActiveMarketRegistryKind(state, catalog) {
+  const orderedKinds = ["character", "role", "room"];
+  if (state.activeMarketKind && getMarketRegistryEntries(catalog, state.activeMarketKind).length) {
+    return state.activeMarketKind;
+  }
+
+  return orderedKinds.find((kind) => getMarketRegistryEntries(catalog, kind).length) || "character";
+}
+
+function renderMarketRegistryShell() {
+  return `
+    <article class="panel market-registry-panel" data-market-registry-host>
+      <div class="section-head">
+        <div>
+          <p class="panel-kicker">Asset Registry</p>
+          <h2>资产总表</h2>
+          <span class="market-summary-help" tabindex="0" aria-label="资产总表说明">
+            ?
+            <span class="market-summary-tooltip">左边列出当前 <code>app/assets</code> 里的角色、岗位和场景资产；点中职位后，右边可以直接维护 prompt。</span>
+          </span>
+        </div>
+      </div>
+      <div data-market-summary-slot></div>
+      <div class="market-registry-scroll" data-pixel-scroll data-market-scroll-kind="">
+        <div class="market-registry-list" data-market-registry-list></div>
+      </div>
+    </article>
+  `;
+}
+
+function renderMarketRegistryList(definition) {
+  if (!definition.entries.length) {
+    return `<div class="pixel-empty small">${escapeHtml(definition.emptyText)}</div>`;
+  }
+
+  return definition.entries
+    .map((entry) => renderMarketRegistryItem(definition.kind, entry))
+    .join("");
+}
+
+function syncMarketRegistrySelection(state, catalog, definitions) {
+  const activeEntry = getActiveMarketEntry(catalog, state);
+  const activeKind = activeEntry?.kind || resolveActiveMarketRegistryKind(state, catalog);
+  const activeId = activeEntry?.entry?.id || "";
+
+  refs.viewMarket?.querySelectorAll(".market-stat-card-button").forEach((button) => {
+    const kind = String(button.dataset.marketKind || "");
+    const definition = definitions.find((entry) => entry.kind === kind);
+    const targetId = kind === activeKind ? activeId : definition?.entries?.[0]?.id || "";
+
+    button.classList.toggle("market-stat-card-active", kind === activeKind);
+
+    if (targetId) {
+      button.dataset.marketId = targetId;
+      button.disabled = false;
+    } else {
+      button.removeAttribute("data-market-id");
+      button.disabled = true;
+    }
+  });
+
+  refs.viewMarket?.querySelectorAll(".market-registry-item").forEach((button) => {
+    button.classList.toggle(
+      "market-registry-item-active",
+      button.dataset.marketKind === activeKind && button.dataset.marketId === activeId,
+    );
+  });
+}
+
+function renderMarketShell() {
+  return `
+    <section class="view-shell market-view-shell">
+      <div class="market-layout">
+        ${renderMarketRegistryShell()}
+        <div data-market-preview-host></div>
+      </div>
+    </section>
+  `;
+}
+
+function renderMarketAssetFile(file) {
+  return `
+    <a class="market-file-chip" href="${escapeHtml(file.url)}" target="_blank" rel="noreferrer">
+      <span>${escapeHtml(file.type)}</span>
+      <strong>${escapeHtml(file.name)}</strong>
+    </a>
+  `;
+}
+
+function renderMarketDeclaredAsset(asset) {
+  const missingClass = asset.exists ? "" : " market-declared-asset-missing";
+  return `
+    <span class="market-declared-asset${missingClass}">
+      <strong>${escapeHtml(asset.key)}</strong>
+      <span>${escapeHtml(asset.path)}</span>
+    </span>
+  `;
+}
+
+function getActiveMarketEntry(catalog, state) {
+  if (state.activeMarketKind === "character") {
+    const character = (catalog.characters || []).find((entry) => entry.id === state.activeMarketId);
+    if (character) {
+      return { kind: "character", entry: character };
+    }
+  }
+
+  if (state.activeMarketKind === "role") {
+    const role = (catalog.roles || []).find((entry) => entry.id === state.activeMarketId);
+    if (role) {
+      return { kind: "role", entry: role };
+    }
+  }
+
+  if (state.activeMarketKind === "room") {
+    const room = (catalog.rooms || []).find((entry) => entry.id === state.activeMarketId);
+    if (room) {
+      return { kind: "room", entry: room };
+    }
+  }
+
+  const firstCharacter = catalog.characters?.[0];
+  if (firstCharacter) {
+    return { kind: "character", entry: firstCharacter };
+  }
+
+  const firstRole = catalog.roles?.[0];
+  if (firstRole) {
+    return { kind: "role", entry: firstRole };
+  }
+
+  const firstRoom = catalog.rooms?.[0];
+  if (firstRoom) {
+    return { kind: "room", entry: firstRoom };
+  }
+
+  return null;
+}
+
+function renderMarketCharacterPreview(character) {
+  const traitMarkup = (character.personality_traits || [])
+    .slice(0, 6)
+    .map((trait) => `<span class="market-trait-chip">${escapeHtml(trait)}</span>`)
+    .join("");
+  const assetMarkup = (character.asset_files || []).length
+    ? character.asset_files.map(renderMarketAssetFile).join("")
+    : '<div class="pixel-empty small">这个角色目录里还没有可展示的 asset。</div>';
+  const declaredMarkup = (character.declared_assets || []).length
+    ? character.declared_assets.map(renderMarketDeclaredAsset).join("")
+    : '<span class="market-declared-empty">未声明角色卡 asset。</span>';
+  const roleCardState = character.has_role_card
+    ? character.role_card_valid
+      ? "角色卡已接入"
+      : "角色卡异常"
+    : "仅素材目录";
+  const roleCardClass = character.has_role_card
+    ? character.role_card_valid
+      ? "status-success"
+      : "status-error"
+    : "status-muted";
+
+  return `
+    <div class="market-preview-scroll" data-pixel-scroll>
+      <div class="market-preview-top">
+        <div class="market-preview-media">
+          ${character.preview_url
+            ? `<img src="${escapeHtml(character.preview_url)}" alt="${escapeHtml(character.display_name)}" class="market-card-image" />`
+            : '<div class="market-card-image market-card-image-empty">NO PREVIEW</div>'}
+        </div>
+
+        <div class="market-preview-copy">
+          <div class="market-card-head">
+            <div>
+              <strong>${escapeHtml(character.display_name)}</strong>
+              <p>${escapeHtml(character.role_title || "未定义角色")}</p>
+            </div>
+            <span class="status-pill ${roleCardClass}">${escapeHtml(roleCardState)}</span>
+          </div>
+
+          <p class="market-card-summary">${escapeHtml(character.summary || "暂无角色摘要。")}</p>
+
+          <dl class="market-meta-grid">
+            <div>
+              <dt>目录</dt>
+              <dd class="market-path-value">${escapeHtml(`character/${character.id}`)}</dd>
+            </div>
+            <div>
+              <dt>房间</dt>
+              <dd>${escapeHtml(character.office_id || "-")}</dd>
+            </div>
+            <div>
+              <dt>资产数</dt>
+              <dd>${escapeHtml(String((character.asset_files || []).length))}</dd>
+            </div>
+            <div>
+              <dt>角色卡</dt>
+              <dd class="market-path-value">${escapeHtml(character.role_card_path || "未提供")}</dd>
+            </div>
+          </dl>
+
+          <div class="market-trait-row">
+            ${traitMarkup || '<span class="market-trait-chip">暂无标签</span>'}
+            ${character.office_id ? `<span class="market-trait-chip market-trait-chip-accent">房间 ${escapeHtml(character.office_id)}</span>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div class="market-subsection">
+        <span class="market-subtitle">可用文件</span>
+        <div class="market-file-list">
+          ${assetMarkup}
+        </div>
+      </div>
+
+      <div class="market-subsection">
+        <span class="market-subtitle">角色卡声明</span>
+        <div class="market-declared-list">
+          ${declaredMarkup}
+        </div>
+      </div>
+
+      ${character.role_card_error
+        ? `<p class="market-warning">角色卡读取失败：${escapeHtml(character.role_card_error)}</p>`
+        : ""}
+      ${(character.missing_declared_assets || []).length
+        ? `<p class="market-warning">声明但不存在：${escapeHtml(character.missing_declared_assets.join(" / "))}</p>`
+        : ""}
+    </div>
+  `;
+}
+
+function renderMarketRolePreview(role) {
+  const roleCardState = role.role_card_valid ? "岗位卡已接入" : "岗位卡异常";
+  const roleCardClass = role.role_card_valid ? "status-success" : "status-error";
+  const prompt = role.prompt || {};
+
+  return `
+    <form class="market-role-form" id="marketRoleForm" data-role-id="${escapeHtml(role.id)}">
+      <div class="market-preview-scroll" data-pixel-scroll>
+        <div class="market-preview-top market-preview-top-role">
+          <div class="market-preview-copy market-preview-copy-wide">
+            <div class="market-card-head">
+              <div>
+                <strong>${escapeHtml(role.display_name)}</strong>
+                <p>${escapeHtml(role.role_title || "未定义岗位")}</p>
+              </div>
+              <span class="status-pill ${roleCardClass}">${escapeHtml(roleCardState)}</span>
+            </div>
+
+            <p class="market-card-summary">${escapeHtml(role.summary || "暂无岗位摘要。")}</p>
+
+            <dl class="market-meta-grid">
+              <div>
+                <dt>目录</dt>
+                <dd class="market-path-value">${escapeHtml(`roles/${role.id}`)}</dd>
+              </div>
+              <div>
+                <dt>部门</dt>
+                <dd>${escapeHtml(role.department || "-")}</dd>
+              </div>
+              <div>
+                <dt>版本</dt>
+                <dd>${escapeHtml(role.version || "-")}</dd>
+              </div>
+              <div>
+                <dt>岗位卡</dt>
+                <dd class="market-path-value">${escapeHtml(role.role_card_path || "未提供")}</dd>
+              </div>
+            </dl>
+
+            <p class="market-help-copy">这里直接维护岗位卡和 Prompt。多值字段一行一条，保存后会直接写回 <code>app/assets/roles</code>。</p>
+          </div>
+        </div>
+
+        <div class="market-subsection">
+          <span class="market-subtitle">岗位设定</span>
+          <div class="market-form-grid">
+            <label>
+              <span>Display Name</span>
+              <input type="text" name="display_name" value="${escapeHtml(role.display_name || "")}" />
+            </label>
+            <label>
+              <span>Role Title</span>
+              <input type="text" name="role_title" value="${escapeHtml(role.role_title || "")}" />
+            </label>
+            <label>
+              <span>Department</span>
+              <input type="text" name="department" value="${escapeHtml(role.department || "")}" />
+            </label>
+            <label>
+              <span>Tags</span>
+              <textarea name="tags" rows="4">${escapeHtml((role.tags || []).join("\n"))}</textarea>
+            </label>
+          </div>
+          <div class="market-form-stack">
+            <label>
+              <span>Summary</span>
+              <textarea name="summary" rows="4">${escapeHtml(role.summary || "")}</textarea>
+            </label>
+            <label>
+              <span>Responsibilities</span>
+              <textarea name="responsibilities" rows="6">${escapeHtml((role.responsibilities || []).join("\n"))}</textarea>
+            </label>
+          </div>
+        </div>
+
+        <div class="market-subsection">
+          <span class="market-subtitle">Prompt 管理</span>
+          <div class="market-form-grid">
+            <label>
+              <span>Prompt Role</span>
+              <input type="text" name="prompt_role" value="${escapeHtml(prompt.role || "")}" />
+            </label>
+            <label>
+              <span>Backstory Seed</span>
+              <textarea name="prompt_backstory_seed" rows="4">${escapeHtml(prompt.backstory_seed || "")}</textarea>
+            </label>
+          </div>
+          <div class="market-form-stack">
+            <label>
+              <span>Goal</span>
+              <textarea name="prompt_goal" rows="4">${escapeHtml(prompt.goal || "")}</textarea>
+            </label>
+            <label>
+              <span>Operating Rules</span>
+              <textarea name="prompt_operating_rules" rows="6">${escapeHtml((prompt.operating_rules || []).join("\n"))}</textarea>
+            </label>
+            <label>
+              <span>Output Preferences</span>
+              <textarea name="prompt_output_preferences" rows="5">${escapeHtml((prompt.output_preferences || []).join("\n"))}</textarea>
+            </label>
+          </div>
+        </div>
+
+        ${role.notes ? `<p class="market-help-copy">备注：${escapeHtml(role.notes)}</p>` : ""}
+        ${role.role_card_error
+          ? `<p class="market-warning">岗位卡读取失败：${escapeHtml(role.role_card_error)}</p>`
+          : ""}
+
+        <div class="market-form-actions">
+          <p class="market-form-status market-form-status-muted" data-market-role-status>保存后会重新刷新人才市场右侧预览。</p>
+          <button type="submit" class="pixel-btn pixel-btn-primary market-save-btn" data-role-save-button>保存岗位卡</button>
+        </div>
+      </div>
+    </form>
+  `;
+}
+
+function renderMarketRoomPreview(room) {
+  return `
+    <div class="market-preview-scroll" data-pixel-scroll>
+      <div class="market-preview-top market-preview-top-room">
+        <div class="market-preview-media market-preview-media-room">
+          ${room.type === "image"
+            ? `<img src="${escapeHtml(room.url)}" alt="${escapeHtml(room.label)}" class="market-room-image" />`
+            : '<div class="market-room-image market-card-image-empty">NO PREVIEW</div>'}
+        </div>
+
+        <div class="market-preview-copy">
+          <div class="market-card-head">
+            <div>
+              <strong>${escapeHtml(room.label)}</strong>
+              <p>${escapeHtml(room.path)}</p>
+            </div>
+            <span class="status-pill status-muted">ROOM ASSET</span>
+          </div>
+
+          <p class="market-card-summary">这是当前场景资源的直接预览。左侧切不同条目，右边会切到对应场景图。</p>
+
+          <dl class="market-meta-grid">
+            <div>
+              <dt>ID</dt>
+              <dd>${escapeHtml(room.id)}</dd>
+            </div>
+            <div>
+              <dt>类型</dt>
+              <dd>${escapeHtml(room.type)}</dd>
+            </div>
+            <div>
+              <dt>相对路径</dt>
+              <dd class="market-path-value">${escapeHtml(room.path)}</dd>
+            </div>
+            <div>
+              <dt>静态地址</dt>
+              <dd class="market-path-value">${escapeHtml(room.url)}</dd>
+            </div>
+          </dl>
+
+          <div class="market-file-list">
+            <a class="market-file-chip market-preview-link" href="${escapeHtml(room.url)}" target="_blank" rel="noreferrer">
+              <span>open</span>
+              <strong>打开原图</strong>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getMarketPreviewSignature(state, catalog) {
+  const activeEntry = getActiveMarketEntry(catalog, state);
+  if (!activeEntry) {
+    return "empty";
+  }
+
+  return JSON.stringify({
+    kind: activeEntry.kind,
+    id: activeEntry.entry.id,
+    entry: activeEntry.entry,
+  });
+}
+
+function renderMarketPreview(state, catalog) {
+  const activeEntry = getActiveMarketEntry(catalog, state);
+  if (!activeEntry) {
+    return `
+      <article class="panel market-preview-panel">
+        <div class="pixel-empty tall">当前没有可以预览的 asset。</div>
+      </article>
+    `;
+  }
+
+  const previewTitle = activeEntry.kind === "character"
+    ? activeEntry.entry.display_name
+    : activeEntry.kind === "role"
+      ? activeEntry.entry.display_name
+      : activeEntry.entry.label;
+  const previewKicker = activeEntry.kind === "character"
+    ? "Character Preview"
+    : activeEntry.kind === "role"
+      ? "Role Manager"
+      : "Room Preview";
+  const previewMarkup = activeEntry.kind === "character"
+    ? renderMarketCharacterPreview(activeEntry.entry)
+    : activeEntry.kind === "role"
+      ? renderMarketRolePreview(activeEntry.entry)
+      : renderMarketRoomPreview(activeEntry.entry);
+
+  return `
+    <article class="panel market-preview-panel">
+      <div class="section-head">
+        <div>
+          <p class="panel-kicker">${escapeHtml(previewKicker)}</p>
+          <h2>${escapeHtml(previewTitle)}</h2>
+        </div>
+      </div>
+      ${previewMarkup}
+    </article>
+  `;
+}
+
+function renderMarketView(state) {
+  if (state.currentView !== "market") {
+    return;
+  }
+
+  const catalog = state.assetCatalog;
+  if (!catalog && state.assetCatalogError) {
+    setInnerHtmlIfChanged(refs.viewMarket, `
+      <section class="view-shell">
+        <div class="pixel-empty tall">资产清单读取失败：${escapeHtml(state.assetCatalogError)}</div>
+      </section>
+    `);
+    return;
+  }
+
+  if (!catalog) {
+    setInnerHtmlIfChanged(refs.viewMarket, `
+      <section class="view-shell">
+        <div class="pixel-empty tall">正在整理人才市场的 asset 清单...</div>
+      </section>
+    `);
+    return;
+  }
+
+  rememberMarketRegistryScroll();
+
+  if (!refs.viewMarket.querySelector("[data-market-registry-host]") || !refs.viewMarket.querySelector("[data-market-preview-host]")) {
+    refs.viewMarket.innerHTML = renderMarketShell();
+  }
+
+  const definitions = [
+    getMarketRegistryDefinition(catalog, "character"),
+    getMarketRegistryDefinition(catalog, "role"),
+    getMarketRegistryDefinition(catalog, "room"),
+  ];
+  const activeKind = resolveActiveMarketRegistryKind(state, catalog);
+  const activeDefinition = definitions.find((definition) => definition.kind === activeKind) || definitions[0];
+
+  const summarySlot = refs.viewMarket.querySelector("[data-market-summary-slot]");
+  const registryViewport = refs.viewMarket.querySelector(".market-registry-scroll[data-pixel-scroll]");
+  const registryList = refs.viewMarket.querySelector("[data-market-registry-list]");
+  const previewHost = refs.viewMarket.querySelector("[data-market-preview-host]");
+
+  if (!summarySlot || !registryViewport || !registryList || !previewHost) {
+    refs.viewMarket.innerHTML = renderMarketShell();
+  }
+
+  const safeSummarySlot = refs.viewMarket.querySelector("[data-market-summary-slot]");
+  const safeRegistryViewport = refs.viewMarket.querySelector(".market-registry-scroll[data-pixel-scroll]");
+  const safeRegistryList = refs.viewMarket.querySelector("[data-market-registry-list]");
+  const safePreviewHost = refs.viewMarket.querySelector("[data-market-preview-host]");
+
+  if (!safeSummarySlot || !safeRegistryViewport || !safeRegistryList || !safePreviewHost) {
+    return;
+  }
+
+  setInnerHtmlIfChanged(safeSummarySlot, renderMarketSummary(definitions));
+  setInnerHtmlIfChanged(safeRegistryList, renderMarketRegistryList(activeDefinition));
+
+  if (safeRegistryViewport.dataset.marketScrollKind !== activeKind) {
+    safeRegistryViewport.dataset.marketScrollKind = activeKind;
+    restoreMarketRegistryScroll(activeKind);
+  }
+
+  const previewSignature = getMarketPreviewSignature(state, catalog);
+  if (safePreviewHost.dataset.marketPreviewSignature !== previewSignature) {
+    safePreviewHost.dataset.marketPreviewSignature = previewSignature;
+    safePreviewHost.innerHTML = renderMarketPreview(state, catalog);
+  }
+
+  syncMarketRegistrySelection(state, catalog, definitions);
+}
+
 function renderMiniStep(step, status) {
   const visualState = stepVisualState(step, status);
   return `
@@ -1268,7 +2752,7 @@ function getEmployeeMeter(stepId, status, employeeState) {
 }
 
 function renderViews(state) {
-  const viewIds = ["board", "control", "artifacts"];
+  const viewIds = ["board", "control", "artifacts", "market"];
   viewIds.forEach((viewId) => {
     const target = document.getElementById(`view${viewId.charAt(0).toUpperCase()}${viewId.slice(1)}`);
     target.classList.toggle("view-active", viewId === state.currentView);
@@ -1276,6 +2760,7 @@ function renderViews(state) {
 }
 
 export function renderApp(state) {
+  renderPrimaryNav(state);
   renderOfficeNav(state);
   renderHud(state);
   renderFooter(state);
@@ -1283,6 +2768,7 @@ export function renderApp(state) {
   renderBoardView(state);
   renderControlView(state);
   renderArtifactsView(state);
+  renderMarketView(state);
   renderViews(state);
   document.body.classList.toggle("story-mode", state.currentView === "board");
   syncPixelScrollbars(document);

@@ -1,0 +1,16 @@
+{
+  "display_name": "King Bradley",
+  "ui_label": "大统领",
+  "role_title": "CEO",
+  "summary": "冷酷而充满威信的大统领，曾经是不动如山的最高军事统帅，如今作为纸片人幻想无限公司的现任 CEO。他深邃的独眼时刻审视着工作台上的每一项委托，决策果断，绝不容许半分懈怠。",
+  "office_id": "dispatcher",
+  "personality_traits": [
+    "威严",
+    "雷厉风行",
+    "高深莫测",
+    "洞察一切"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

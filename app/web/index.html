@@ -14,7 +14,16 @@
       <header class="studio-header panel">
         <div class="studio-heading">
           <p class="studio-kicker">our studio</p>
-          <h1>纸片人幻想无限公司</h1>
+          <div class="studio-brand-row">
+            <h1 class="studio-brand-title">
+              <button type="button" class="nav-btn studio-brand-btn" data-view="board">纸片人幻想无限公司</button>
+            </h1>
+            <nav id="primaryNav" class="studio-header-nav" aria-label="主导航">
+              <button type="button" class="nav-btn" data-view="control">控制台</button>
+              <button type="button" class="nav-btn" data-view="artifacts">产物</button>
+              <button type="button" class="nav-btn" data-view="market">人才市场</button>
+            </nav>
+          </div>
         </div>
         <div class="studio-status-strip">
           <div class="studio-chip">
@@ -36,7 +45,7 @@
         </div>
       </header>
 
-      <section class="console-layout">
+      <section id="consoleLayout" class="console-layout">
         <aside class="sidebar studio-sidebar">
           <section class="panel office-nav-panel">
             <div class="section-head">
@@ -53,6 +62,7 @@
           <section id="viewBoard" class="view"></section>
           <section id="viewControl" class="view"></section>
           <section id="viewArtifacts" class="view"></section>
+          <section id="viewMarket" class="view"></section>
         </section>
       </section>
 
