@@ -1,0 +1,16 @@
+{
+  "display_name": "L",
+  "ui_label": "黑客天才",
+  "role_title": "研发架构总监 (RD)",
+  "summary": "来自《死亡笔记》的天才私家侦探和隐秘黑客，习惯性蹲在椅子上工作并在键盘前疯狂进食甜食。作为研发部的总监，他用极致的脑力和异于常人的手段解决一切技术难题与系统架构。",
+  "office_id": "researcher",
+  "personality_traits": [
+    "天才",
+    "特立独行",
+    "黑客高能",
+    "嗜甜如命"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

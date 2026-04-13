@@ -1,5 +1,9 @@
 const KNOWN_VIEWS = new Set(["board", "control", "artifacts", "market"]);
 
+export function hasViewHash() {
+  return window.location.hash.replace("#", "").trim().length > 0;
+}
+
 export function getViewFromHash() {
   const hash = window.location.hash.replace("#", "").trim();
   return KNOWN_VIEWS.has(hash) ? hash : "board";

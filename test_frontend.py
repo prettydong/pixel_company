@@ -20,7 +20,7 @@ def main():
             page.wait_for_selector("[data-story-recruit-shell]", state="visible", timeout=5000)
             page.wait_for_selector('[data-recruit-nav="prev"]', state="visible", timeout=5000)
             page.wait_for_selector('[data-recruit-nav="next"]', state="visible", timeout=5000)
-            page.wait_for_selector('[data-action="appoint-dispatcher-chief"]', state="visible", timeout=5000)
+            page.wait_for_selector('[data-action="appoint-selected-office-character"]', state="visible", timeout=5000)
             page.wait_for_selector("[data-story-recruit-stage]", state="visible", timeout=5000)
 
             recruit_dots = page.locator("[data-recruit-candidate-id]").count()
@@ -31,6 +31,12 @@ def main():
             logs.append(f"Recruit candidate controls: {recruit_dots}")
             logs.append("Recruit appoint action visible: true")
             logs.append(f"Recruit stage bounding box: {stage_box}")
+
+            page.locator('[data-office-id="strategist"]').click()
+            page.wait_for_selector('[data-task-panel-id="recruit"]', state="visible", timeout=5000)
+            page.locator('[data-task-panel-id="recruit"]').first.click()
+            page.wait_for_selector('[data-action="appoint-selected-office-character"]', state="visible", timeout=5000)
+            logs.append("Office recruit appoint action visible: true")
             
             browser.close()
             for log in logs:

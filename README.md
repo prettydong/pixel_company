@@ -103,6 +103,9 @@ USE_MOCK_RUNNER=true ./venv/bin/python main.py --mode dev
 ## API
 
 - `GET /api/meta`
+- `GET /api/app-state`
+- `PUT /api/app-state`
+- `DELETE /api/app-state`
 - `GET /api/runs`
 - `POST /api/runs`
 - `GET /api/runs/{job_id}`
@@ -124,4 +127,10 @@ artifacts/runs/<job_id>/
     ├── researcher.md
     ├── producer.md
     └── reviewer.md
+```
+
+工作台本地状态会额外写到：
+
+```text
+artifacts/app-state.json
 ```

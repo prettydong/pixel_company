@@ -189,7 +189,7 @@ character asset
 
 - `character` 和 `role` 是组合关系，不是目录级硬绑定
 - `event` 和 `rooms` / `character` 是引用关系
-- `appointedChiefId` 是运行时状态，不是资产目录里的静态文件
+- `appointedChiefId / appointedOfficeCharacterIds` 是运行时状态，不是资产目录里的静态文件
 
 ## 加载链路
 

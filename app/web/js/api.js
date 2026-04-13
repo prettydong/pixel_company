@@ -22,6 +22,23 @@ export function getMeta() {
   return fetchJson("/api/meta");
 }
 
+export function getAppState() {
+  return fetchJson("/api/app-state");
+}
+
+export function updateAppState(payload) {
+  return fetchJson("/api/app-state", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resetAppState() {
+  return fetchJson("/api/app-state", {
+    method: "DELETE",
+  });
+}
+
 export function getAssetCatalog() {
   return fetchJson("/api/assets");
 }

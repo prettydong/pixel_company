@@ -1,0 +1,16 @@
+{
+  "display_name": "七海建人 (Kento Nanami)",
+  "ui_label": "打工人",
+  "role_title": "人力资源总监 (HR Strategist)",
+  "summary": "来自《咒术回战》的成年人代表，极其厌恶加班和任何形式的职场不合理。作为 HR，他用最冷酷、最理性、最不掺杂感情的方式为员工谋福利，维持系统的人力运转。",
+  "office_id": "strategist",
+  "personality_traits": [
+    "按时下班",
+    "打工人",
+    "可靠理性",
+    "成熟稳重"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

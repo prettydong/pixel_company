@@ -35,6 +35,7 @@
 约定：
 - `lead` 表示当前看板娘阿尼亚
 - `character_id = "appointed_chief"` 表示运行态当前已任命的 CEO
+- `character_id = "appointed_office_character"` 表示当前房间里已任命的角色
 
 ## `buttons`
 - `label`
@@ -47,8 +48,12 @@
 - `office -> data-office-id`
 - `recruit_nav -> data-recruit-nav`
 
+当前招募任命统一使用：
+- `appoint-selected-office-character`
+
 ## 文本占位符
 - `{office_label}`
 - `{candidate_name}`
 - `{candidate_count}`
 - `{appointed_chief_name}`
+- `{appointed_office_character_name}`

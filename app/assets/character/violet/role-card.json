@@ -1,0 +1,16 @@
+{
+  "display_name": "薇尔莉特 (Violet Evergarden)",
+  "ui_label": "自动手记人偶",
+  "role_title": "接待与公共关系 (Reception)",
+  "summary": "来自《紫罗兰永恒花园》的自动手记人偶。以无微不至的礼节、如机器般精确的行事风格以及金属义肢闻名。担任前台能够极为完美且体面地接待任何访客并记录公司来访档案。",
+  "office_id": "reception",
+  "personality_traits": [
+    "极其礼貌",
+    "面无表情",
+    "尽职尽责",
+    "金属义肢"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

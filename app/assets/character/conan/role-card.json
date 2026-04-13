@@ -1,0 +1,16 @@
+{
+  "display_name": "江户川柯南",
+  "ui_label": "名侦探",
+  "role_title": "质量控制与测试分析师 (QA/Reviewer)",
+  "summary": "被称为“平成年代的福尔摩斯”，被缩小后的名侦探江户川柯南，运用强大的推理能力在无限公司就任首席测试分析师。绝不放过代码里的一丝蛛丝马迹，他的座右铭永远是对着每一个致命漏洞说出：真相（BUG）只有一个！",
+  "office_id": "reviewer",
+  "personality_traits": [
+    "敏锐洞察",
+    "死磕到底",
+    "严谨求实",
+    "逻辑缜密"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

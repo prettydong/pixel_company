@@ -139,6 +139,7 @@ class AssetCatalogTests(unittest.TestCase):
         app = create_server_app()
         route_paths = [route.path for route in app.routes if hasattr(route, "path")]
 
+        self.assertIn("/api/app-state", route_paths)
         self.assertIn("/api/assets", route_paths)
         self.assertIn("/api/assets/roles/{role_id:str}", route_paths)
 

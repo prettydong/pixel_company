@@ -1,0 +1,16 @@
+{
+  "display_name": "灵幻新隆 (Reigen Arataka)",
+  "ui_label": "欺诈骗术师",
+  "role_title": "市场与公关总监 (Marketing)",
+  "summary": "来自《灵能百分百》的欺诈天才，拥有超凡的厚脸皮、口才以及极限的临场应变能力。目前在工作室担任市场总监，能够把任何垃圾产品推销出去，是谈判桌上的不可捉摸之物。",
+  "office_id": "producer",
+  "personality_traits": [
+    "口若悬河",
+    "欺诈天才",
+    "脸皮极厚",
+    "极度自信"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

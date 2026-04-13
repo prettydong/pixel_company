@@ -11,6 +11,7 @@ from starlette.routing import Route
 
 from app.config import Settings, ensure_runtime_dirs, get_settings
 from app.models import RunCreatePayload
+from app.services.app_state import AppStateStore, AppStateStoreError
 from app.services.artifacts import ArtifactStore
 from app.services.asset_catalog import AssetCatalogError, build_asset_catalog
 from app.services.job_runner import JobRunner, STEP_SEQUENCE
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
     settings = settings or get_settings()
     ensure_runtime_dirs(settings)
 
+    app_state_store = AppStateStore(settings)
     artifact_store = ArtifactStore(settings)
     job_runner = JobRunner(settings, artifact_store)
     web_dev_url = os.getenv("WEB_DEV_URL", "http://127.0.0.1:3000").strip()
@@ -68,6 +70,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
       <p>可用接口：</p>
       <ul>
         <li><code>/api/meta</code></li>
+        <li><code>/api/app-state</code></li>
         <li><code>/api/assets</code></li>
         <li><code>/api/assets/roles/{{role_id}}</code></li>
         <li><code>/api/runs</code></li>
@@ -94,6 +97,26 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     async def list_runs(_: Request) -> JSONResponse:
         return JSONResponse({"runs": artifact_store.list_runs()})
+
+    async def get_app_state(_: Request) -> JSONResponse:
+        try:
+            return JSONResponse(app_state_store.get_state())
+        except AppStateStoreError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def update_app_state(request: Request) -> JSONResponse:
+        try:
+            payload = await request.json()
+        except JSONDecodeError:
+            return JSONResponse({"error": "Request body must be valid JSON."}, status_code=400)
+
+        try:
+            return JSONResponse(app_state_store.save_state(payload))
+        except AppStateStoreError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def reset_app_state(_: Request) -> JSONResponse:
+        return JSONResponse(app_state_store.reset_state())
 
     async def list_assets(_: Request) -> JSONResponse:
         try:
@@ -156,6 +179,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/", endpoint=index),
         Route("/healthz", endpoint=health),
         Route("/api/meta", endpoint=meta),
+        Route("/api/app-state", endpoint=get_app_state, methods=["GET"]),
+        Route("/api/app-state", endpoint=update_app_state, methods=["PUT"]),
+        Route("/api/app-state", endpoint=reset_app_state, methods=["DELETE"]),
         Route("/api/assets", endpoint=list_assets, methods=["GET"]),
         Route("/api/assets/roles/{role_id:str}", endpoint=get_role_asset, methods=["GET"]),
         Route("/api/assets/roles/{role_id:str}", endpoint=update_role_asset, methods=["PUT"]),

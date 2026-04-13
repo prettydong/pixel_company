@@ -1,0 +1,16 @@
+{
+  "display_name": "长门有希 (Yuki Nagato)",
+  "ui_label": "人型接口终端",
+  "role_title": "首席档案管理与数据官 (Archivist)",
+  "summary": "来自《凉宫春日的忧郁》的外星人资讯统合思念体终端。平日极为寡言孤僻，永远在看书，能够以极快的速度处理超量数据，是掌管工作室所有知识库与历史档案的完美人选。",
+  "office_id": "archive",
+  "personality_traits": [
+    "无口少女",
+    "外星人",
+    "书虫",
+    "资讯统合"
+  ],
+  "assets": {
+    "full_body": "full-body-001-cutout.png"
+  }
+}

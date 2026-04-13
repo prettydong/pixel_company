@@ -116,8 +116,6 @@ const OFFICE_DIRECTORY = [
   { id: "breakroom", name: "休息区", tone: "paper", morale: "松弛" },
 ];
 
-const STAFFED_OFFICE_IDS = new Set();
-
 const RECRUITMENT_LEAD = {
   name: "阿尼亚",
   role: "看板娘 / 招募引导员",
@@ -435,7 +433,7 @@ function ensureBoardShell() {
 function getOfficeStageSignature(state) {
   return [
     state.selectedOfficeId || "none",
-    state.selectedOfficeId === "dispatcher" ? (state.appointedChiefId || "aniya") : "board-lead",
+    getAppointedOfficeCharacterId(state, state.selectedOfficeId) || "board-lead",
   ].join("::");
 }
 
@@ -477,32 +475,91 @@ function renderOfficeStageWithTransition(stageSlot, state) {
   }, STORY_SCENE_TRANSITION_MS);
 }
 
-function getAppointedChief(state) {
-  const appointedChiefId = String(state.appointedChiefId || "").trim();
-  if (!appointedChiefId) {
+function getAppointedOfficeAssignments(state) {
+  const assignments = state?.appointedOfficeCharacterIds;
+  if (!assignments || typeof assignments !== "object" || Array.isArray(assignments)) {
+    const appointedChiefId = normalizeOptionalValue(state?.appointedChiefId);
+    return appointedChiefId ? { dispatcher: appointedChiefId } : {};
+  }
+
+  const normalizedAssignments = Object.entries(assignments).reduce((accumulator, [rawOfficeId, rawCharacterId]) => {
+    const officeId = String(rawOfficeId || "").trim();
+    const characterId = normalizeOptionalValue(rawCharacterId);
+    if (!officeId || !characterId) {
+      return accumulator;
+    }
+
+    accumulator[officeId] = characterId;
+    return accumulator;
+  }, {});
+
+  const appointedChiefId = normalizeOptionalValue(state?.appointedChiefId);
+  if (appointedChiefId && !normalizedAssignments.dispatcher) {
+    normalizedAssignments.dispatcher = appointedChiefId;
+  }
+
+  return normalizedAssignments;
+}
+
+function normalizeOptionalValue(value) {
+  const compact = String(value || "").trim();
+  return compact || null;
+}
+
+function getFallbackOfficeRoleTitle(officeId) {
+  const officeMember = OFFICE_TEAM.find((member) => member.id === officeId);
+  if (officeMember) {
+    return officeMember.role || officeMember.zone || "团队成员";
+  }
+
+  const supportRoom = SUPPORT_ROOMS.find((room) => room.id === officeId);
+  if (supportRoom) {
+    return `${supportRoom.label} / 常驻成员`;
+  }
+
+  return "团队成员";
+}
+
+function getAppointedOfficeCharacterId(state, officeId) {
+  const normalizedOfficeId = String(officeId || "").trim();
+  if (!normalizedOfficeId) {
     return null;
   }
 
-  const catalogMatch = (state.assetCatalog?.characters || []).find((candidate) => candidate.id === appointedChiefId);
+  const assignments = getAppointedOfficeAssignments(state);
+  return normalizeOptionalValue(assignments[normalizedOfficeId]);
+}
+
+function getAppointedOfficeCharacter(state, officeId) {
+  const appointedCharacterId = getAppointedOfficeCharacterId(state, officeId);
+  if (!appointedCharacterId) {
+    return null;
+  }
+
+  const catalogMatch = (state.assetCatalog?.characters || []).find((candidate) => candidate.id === appointedCharacterId);
   if (catalogMatch) {
     return catalogMatch;
   }
 
   return {
-    id: appointedChiefId,
-    display_name: appointedChiefId,
-    ui_label: appointedChiefId,
-    role_title: "CEO / Founder",
+    id: appointedCharacterId,
+    display_name: appointedCharacterId,
+    ui_label: appointedCharacterId,
+    role_title: getFallbackOfficeRoleTitle(officeId),
   };
 }
 
+function getAppointedChief(state) {
+  return getAppointedOfficeCharacter(state, "dispatcher");
+}
+
 function resolveBoardDialogueSpeaker(state, selectedOffice, panelId) {
-  const appointedChief = getAppointedChief(state);
-  if (selectedOffice?.id === "dispatcher" && panelId !== "recruit" && appointedChief) {
+  const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOffice?.id);
+  if (panelId !== "recruit" && appointedOfficeCharacter) {
     return {
-      kind: "chief",
-      name: appointedChief.display_name || appointedChief.ui_label || appointedChief.id || "CEO",
-      role: appointedChief.role_title || "CEO / Founder",
+      kind: selectedOffice?.id === "dispatcher" ? "chief" : "appointed",
+      name: appointedOfficeCharacter.display_name || appointedOfficeCharacter.ui_label || appointedOfficeCharacter.id || "同事",
+      role: appointedOfficeCharacter.role_title || getFallbackOfficeRoleTitle(selectedOffice?.id),
     };
   }
 
@@ -514,11 +571,7 @@ function resolveBoardDialogueSpeaker(state, selectedOffice, panelId) {
 }
 
 function isOfficeStaffed(state, officeId) {
-  if (officeId === "dispatcher") {
-    return Boolean(getAppointedChief(state));
-  }
-
-  return STAFFED_OFFICE_IDS.has(officeId);
+  return Boolean(getAppointedOfficeCharacterId(state, officeId));
 }
 
 function renderOfficeNav(state) {
@@ -656,6 +709,10 @@ function isEmptyOfficeForRecruitPrompt(state, selectedOffice) {
     return false;
   }
 
+  if (getAppointedOfficeCharacter(state, selectedOffice.id)) {
+    return false;
+  }
+
   if (selectedOffice.type === "support") {
     return true;
   }
@@ -717,7 +774,15 @@ function resolveRecruitCandidate(state) {
   };
 }
 
-function getRecruitCandidateStatus(candidate) {
+function getRecruitCandidateStatus(state, selectedOffice, candidate) {
+  const appointedCharacterId = getAppointedOfficeCharacterId(state, selectedOffice?.id);
+  if (appointedCharacterId && appointedCharacterId === candidate?.id) {
+    return {
+      label: selectedOffice?.id === "dispatcher" ? "CEO已就任" : `${selectedOffice?.label || "该房间"}已就任`,
+      tone: "success",
+    };
+  }
+
   if (!candidate?.has_role_card) {
     return { label: "素材候选", tone: "muted" };
   }
@@ -767,11 +832,12 @@ function renderRecruitSelector(state, panelId) {
   }
 
   const { candidates, candidate, index } = resolveRecruitCandidate(state);
+  const selectedOffice = getSelectedOffice(state.selectedOfficeId);
   if (!candidate) {
     return renderRecruitEmptyState("当前还没有可展示的候选资产。", "muted");
   }
 
-  const status = getRecruitCandidateStatus(candidate);
+  const status = getRecruitCandidateStatus(state, selectedOffice, candidate);
   const summary = candidate.summary || "这位候选人暂时还没有更多资料。";
   const officeLabel = getOfficeDirectoryName(candidate.office_id);
   const traits = (candidate.personality_traits || []).slice(0, 4);
@@ -866,7 +932,8 @@ function getRecruitDialogueCopy(state, selectedOffice) {
   const { candidates, candidate } = resolveRecruitCandidate(state);
   const count = candidates.length;
   const candidateName = candidate?.display_name || candidate?.id || "这位候选人";
-  const appointedChief = getAppointedChief(state);
+  const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOffice.id);
+  const appointedOfficeCharacterName = appointedOfficeCharacter?.display_name || appointedOfficeCharacter?.id || "这位同事";
 
   if (!count) {
     return selectedOffice.id === "dispatcher"
@@ -879,15 +946,23 @@ function getRecruitDialogueCopy(state, selectedOffice) {
   }
 
   if (selectedOffice.id === "dispatcher") {
-    if (appointedChief?.id === candidate?.id) {
+    if (appointedOfficeCharacter?.id === candidate?.id) {
       return `${candidateName} 现在先按 CEO 记下来了。你要是还想换人，我也可以陪你继续挑。`;
     }
 
-    if (appointedChief) {
-      return `总裁办现在先由 ${appointedChief.display_name || appointedChief.id} 顶着。你要是改主意了，再挑一位我也替你记。`;
+    if (appointedOfficeCharacter) {
+      return `总裁办现在先由 ${appointedOfficeCharacterName} 顶着。你要是改主意了，再挑一位我也替你记。`;
     }
 
     return `我先把 ${count} 位 CEO 候选请过来了。现在看到的是 ${candidateName}，你先挑一圈，我替你记着。`;
+  }
+
+  if (appointedOfficeCharacter?.id === candidate?.id) {
+    return `${candidateName} 现在先记在 ${selectedOffice.label} 这里了。你要是想换人，我就继续陪你往下挑。`;
+  }
+
+  if (appointedOfficeCharacter) {
+    return `${selectedOffice.label} 现在先由 ${appointedOfficeCharacterName} 顶着。你要是想换人，我就把候选人继续翻给你看。`;
   }
 
   return `这间要补人手的话，我先把 ${count} 位候选人翻出来了。现在轮到 ${candidateName}，你先看看合不合适。`;
@@ -972,8 +1047,8 @@ function buildRecruitDialogueChoices(state, selectedOffice) {
     choices.push(createRecruitNavChoice("下一位候选", "next"));
   }
 
-  if (selectedOffice.id === "dispatcher" && candidates.length) {
-    choices.push(createActionChoice("就是他了", "appoint-dispatcher-chief"));
+  if (candidates.length) {
+    choices.push(createActionChoice("就是他了", "appoint-selected-office-character"));
   } else if (state.selectedRun) {
     choices.push(createPanelChoice("听你汇报", "mission"));
   } else {
@@ -996,6 +1071,7 @@ function getBoardOfficeGroup(selectedOffice) {
 function buildBoardEventContext(state, selectedOffice, panelId) {
   const { candidates, candidate } = resolveRecruitCandidate(state);
   const appointedChief = getAppointedChief(state);
+  const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOffice.id);
 
   return {
     panel_id: panelId,
@@ -1009,6 +1085,11 @@ function buildBoardEventContext(state, selectedOffice, panelId) {
     office_label: selectedOffice.label,
     candidate_name: candidate?.display_name || candidate?.ui_label || candidate?.id || "这位候选人",
     appointed_chief_name: appointedChief?.display_name || appointedChief?.ui_label || appointedChief?.id || "CEO",
+    appointed_office_character_name:
+      appointedOfficeCharacter?.display_name
+      || appointedOfficeCharacter?.ui_label
+      || appointedOfficeCharacter?.id
+      || "这位同事",
   };
 }
 
@@ -1030,7 +1111,9 @@ function matchesBoardEvent(eventDefinition, context) {
 }
 
 function interpolateBoardEventText(template, context) {
-  return String(template || "").replace(/\{(office_label|candidate_name|candidate_count|appointed_chief_name)\}/g, (_, key) => {
+  return String(template || "").replace(
+    /\{(office_label|candidate_name|candidate_count|appointed_chief_name|appointed_office_character_name)\}/g,
+    (_, key) => {
     const value = context[key];
     return value === undefined || value === null ? "" : String(value);
   });
@@ -1053,6 +1136,22 @@ function resolveBoardEventSpeaker(state, speakerDefinition) {
         kind: "character",
         name: appointedChief.display_name || appointedChief.ui_label || appointedChief.id || speakerDefinition.fallback_name || "CEO",
         role: appointedChief.role_title || "CEO / Founder",
+      };
+    }
+  }
+
+  if (characterId === "appointed_office_character") {
+    const appointedOfficeCharacter = getAppointedOfficeCharacter(state, state.selectedOfficeId);
+    if (appointedOfficeCharacter) {
+      return {
+        kind: "character",
+        name:
+          appointedOfficeCharacter.display_name
+          || appointedOfficeCharacter.ui_label
+          || appointedOfficeCharacter.id
+          || speakerDefinition.fallback_name
+          || "成员",
+        role: appointedOfficeCharacter.role_title || getFallbackOfficeRoleTitle(state.selectedOfficeId),
       };
     }
   }
@@ -1132,8 +1231,9 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
   const isCoreOffice = OFFICE_TEAM.some((member) => member.id === selectedOffice.id);
   const isEmptyOffice = isEmptyOfficeForRecruitPrompt(state, selectedOffice);
   const appointedChief = getAppointedChief(state);
+  const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOffice.id);
   const dialogueSpeaker = resolveBoardDialogueSpeaker(state, selectedOffice, panelId);
-  const isChiefSpeaker = dialogueSpeaker.kind === "chief";
+  const isAssignedSpeaker = dialogueSpeaker.kind === "chief" || dialogueSpeaker.kind === "appointed";
   const latestEvents = (selectedRun?.events || []).slice(-2);
   const reportExcerpt = compactText((selectedRun?.result?.report_markdown || "").replace(/\s+/g, " "), 100);
   const defaultReturnPanelId = getDefaultBoardReturnPanelId(state);
@@ -1148,7 +1248,7 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
   if (panelId === "rooms") {
     return {
       id: "rooms",
-      text: isChiefSpeaker
+      text: isAssignedSpeaker
         ? "你想换地方的话，点下面的房间名就行。我带你过去看。"
         : `先看看 ${officeLabel} 吧。想换地方的话，点下面的房间名就好。`,
       choices: [
@@ -1163,10 +1263,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     return {
       id: selectedRun ? "queue-active" : "queue-idle",
       text: state.runs.length
-        ? isChiefSpeaker
+        ? isAssignedSpeaker
           ? `手里现在有 ${state.runs.length} 单。你点下面的名字，我带你切过去看。`
           : `手里现在有 ${state.runs.length} 单呢。你点下面的名字，我就带你切过去看。`
-        : isChiefSpeaker
+        : isAssignedSpeaker
           ? "现在还没有委托。你要开第一单的话，我这边随时接。"
           : "现在还没有委托。你想的话，我可以陪你先开第一单。",
       choices: [
@@ -1180,10 +1280,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     return {
       id: selectedRun ? "compose-active" : "compose-idle",
       text: selectedRun
-        ? isChiefSpeaker
+        ? isAssignedSpeaker
           ? "要再开一单也行。你把主题和目标写给我，我来接这份需求。"
           : "想再开一单也可以。你把主题和目标写给我，我来帮你挂出去。"
-        : isChiefSpeaker
+        : isAssignedSpeaker
           ? "你想做什么就写在下面吧。我先接住，再把它立成一单新委托。"
           : "想做什么就写在下面吧。我先帮你接住，再把它挂成一单新委托。",
       choices: [
@@ -1227,9 +1327,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
         const chiefName = appointedChief.display_name || appointedChief.id;
         return {
           id: "idle-chief-appointed",
-          text: `我是 ${chiefName}。总裁办这边我先接住了。接下来你想发第一单，还是先继续看团队安排？`,
+          text: `我是 ${chiefName}。总裁办这边我先接手。现在最顺的两步，是先起一份新 Plan，或者先把当前计划排布过一遍。`,
           choices: [
-            createPanelChoice("发布委托", "compose"),
+            createPanelChoice("下新 Plan", "compose"),
+            createPanelChoice("看当前 Plan", "queue"),
             createPanelChoice("看招募", "recruit"),
             createPanelChoice("换个房间", "rooms"),
           ],
@@ -1241,6 +1342,19 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
         text: "总裁办还空着，我先替你物色 CEO。等他入职了，这家公司就算真的开张啦。",
         choices: [
           createActionChoice("先招 CEO", "open-recruit-ceo"),
+          createPanelChoice("看招募", "recruit"),
+          createPanelChoice("发布委托", "compose"),
+          createPanelChoice("换个房间", "rooms"),
+        ],
+      };
+    }
+
+    if (appointedOfficeCharacter) {
+      const appointedOfficeCharacterName = appointedOfficeCharacter.display_name || appointedOfficeCharacter.id || "这位同事";
+      return {
+        id: `idle-office-appointed-${selectedOffice.id}`,
+        text: `我是 ${appointedOfficeCharacterName}。${officeLabel} 这边我先接住了。你想继续招人、发委托，还是先看看别的房间？`,
+        choices: [
           createPanelChoice("看招募", "recruit"),
           createPanelChoice("发布委托", "compose"),
           createPanelChoice("换个房间", "rooms"),
@@ -1297,6 +1411,20 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     };
   }
 
+  if (panelId === "idle" && selectedOffice.id === "dispatcher" && appointedChief) {
+    const chiefName = appointedChief.display_name || appointedChief.id;
+    return {
+      id: "idle-chief-appointed-active",
+      text: `我是 ${chiefName}。总裁办这边我先接手。现在有三件事可以立刻推进：起一份新 Plan、查看当前 Plan，或者直接听这单的进度汇报。你来定。`,
+      choices: [
+        createPanelChoice("下新 Plan", "compose"),
+        createPanelChoice("看当前 Plan", "queue"),
+        createPanelChoice("听进度汇报", "mission"),
+        createPanelChoice("换个房间", "rooms"),
+      ],
+    };
+  }
+
   const activeAgent = selectedRun.status?.current_agent;
   const activeMember = OFFICE_TEAM.find((member) => member.id === activeAgent);
   const progress = selectedRun.status?.progress || 0;
@@ -1309,10 +1437,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     return {
       id: "mission",
       text: activeMember
-        ? isChiefSpeaker
-          ? `《${selectedRun.request?.topic || selectedRun.status?.job_id}》这单我在总裁办盯着。当前大概 ${progress}% ，现在主要由 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
+        ? isAssignedSpeaker
+          ? `《${selectedRun.request?.topic || selectedRun.status?.job_id}》这单我在 ${officeLabel} 盯着。当前大概 ${progress}% ，现在主要由 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
           : `这单叫《${selectedRun.request?.topic || selectedRun.status?.job_id}》。现在大概 ${progress}% ，主要是 ${activeMember.name} 在处理 ${selectedRun.status?.current_step || "当前步骤"}。`
-        : isChiefSpeaker
+        : isAssignedSpeaker
           ? "这单我先看着。进度一有变化，我会直接告诉你。"
           : "这单我还在盯着呢。进度一有变化，我就先告诉你。",
       choices: [
@@ -1329,10 +1457,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     return {
       id: "report",
       text: reportExcerpt
-        ? isChiefSpeaker
+        ? isAssignedSpeaker
           ? `这单已经出结果了。我先把重点给你过一遍：${reportExcerpt}`
           : `这单已经出结果啦。我先轻轻念给你听重点：${reportExcerpt}`
-        : isChiefSpeaker
+        : isAssignedSpeaker
           ? "这单已经出结果了，不过报告摘要还没整理完。"
           : "这单已经出结果啦，不过报告还没整理成能直接念的摘要。",
       choices: [
@@ -1349,10 +1477,10 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
     return {
       id: "feed",
       text: latestEvents.length
-        ? isChiefSpeaker
+        ? isAssignedSpeaker
           ? `我刚看过现场记录。最近两条是：${latestEvents.map((event) => `${event.agent} 说“${compactText(event.message, 24)}”`).join("；")}。`
           : `最近两条动静是：${latestEvents.map((event) => `${event.agent} 说“${compactText(event.message, 24)}”`).join("；")}。我还在旁边盯着。`
-        : isChiefSpeaker
+        : isAssignedSpeaker
           ? "现场记录我也在看，不过这单暂时还没有新的更新。"
           : "过程这边我也帮你盯着，不过这单暂时还没有新的现场记录。",
       choices: [
@@ -1367,7 +1495,7 @@ function buildDialogueStateModel(state, selectedOffice, panelId) {
 
   return {
     id: "active-default",
-    text: isChiefSpeaker
+    text: isAssignedSpeaker
       ? `${officeLabel} 这边我先看着。你想先推进哪一步，直接点给我。`
       : `${officeLabel} 这边我会继续盯着。你想看下一步什么，点给我就好。`,
     choices: [
@@ -1448,15 +1576,8 @@ function renderStoryDialogue(state, dialogueSlot) {
 }
 
 function resolveOfficeStageCharacter(state, selectedOfficeId) {
-  if (selectedOfficeId !== "dispatcher") {
-    return {
-      src: CHARACTER_ASSET_SRC.aniyaStand,
-      alt: "看板娘阿尼亚",
-    };
-  }
-
-  const appointedChief = getAppointedChief(state);
-  if (!appointedChief) {
+  const appointedOfficeCharacter = getAppointedOfficeCharacter(state, selectedOfficeId);
+  if (!appointedOfficeCharacter) {
     return {
       src: CHARACTER_ASSET_SRC.aniyaStand,
       alt: "看板娘阿尼亚",
@@ -1467,13 +1588,20 @@ function resolveOfficeStageCharacter(state, selectedOfficeId) {
     aniya: CHARACTER_ASSET_SRC.aniyaStand,
     conan: CHARACTER_ASSET_SRC.conanStand,
   };
-  const chiefSrc = appointedChief.preview_url || knownCharacterSrc[appointedChief.id] || CHARACTER_ASSET_SRC.aniyaStand;
-  const chiefName = appointedChief.display_name || appointedChief.ui_label || appointedChief.id || "CEO";
-  const chiefRole = appointedChief.role_title || "CEO / Founder";
+  const characterSrc =
+    appointedOfficeCharacter.preview_url
+    || knownCharacterSrc[appointedOfficeCharacter.id]
+    || CHARACTER_ASSET_SRC.aniyaStand;
+  const characterName =
+    appointedOfficeCharacter.display_name
+    || appointedOfficeCharacter.ui_label
+    || appointedOfficeCharacter.id
+    || "团队成员";
+  const characterRole = appointedOfficeCharacter.role_title || getFallbackOfficeRoleTitle(selectedOfficeId);
 
   return {
-    src: chiefSrc,
-    alt: `${chiefName}，${chiefRole}`,
+    src: characterSrc,
+    alt: `${characterName}，${characterRole}`,
   };
 }
 
@@ -2765,10 +2893,23 @@ export function renderApp(state) {
   renderHud(state);
   renderFooter(state);
   renderError(state);
-  renderBoardView(state);
-  renderControlView(state);
-  renderArtifactsView(state);
-  renderMarketView(state);
+
+  if (state.currentView === "board") {
+    renderBoardView(state);
+  }
+
+  if (state.currentView === "control") {
+    renderControlView(state);
+  }
+
+  if (state.currentView === "artifacts") {
+    renderArtifactsView(state);
+  }
+
+  if (state.currentView === "market") {
+    renderMarketView(state);
+  }
+
   renderViews(state);
   document.body.classList.toggle("story-mode", state.currentView === "board");
   syncPixelScrollbars(document);

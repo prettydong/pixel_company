@@ -10,6 +10,7 @@ const state = {
   openTaskPanelId: "idle",
   selectedRecruitCandidateId: null,
   appointedChiefId: null,
+  appointedOfficeCharacterIds: {},
   activeArtifactId: null,
   activeMarketKind: null,
   activeMarketId: null,
